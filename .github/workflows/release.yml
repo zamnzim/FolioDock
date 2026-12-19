@@ -1,11 +1,24 @@
 name: Publish FolioDock
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish (for example v0.1.0)
+        required: true
+        type: string
   push:
     tags: ["v*.*.*"]
 
 permissions:
   contents: read
+
+concurrency:
+  group: publish-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   verify:
@@ -14,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - uses: actions/setup-node@v7.2.0
         with:
@@ -36,11 +50,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - name: Check version
         run: |
           version=$(node -p "require('./package.json').version")
-          test "$GITHUB_REF_NAME" = "v$version"
+          test "$RELEASE_TAG" = "v$version"
           grep -F "foliodock:$version}" compose.yaml
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
@@ -56,7 +71,7 @@ jobs:
       - name: Publish the multi-platform image
         run: |
           docker buildx build --platform linux/amd64,linux/arm64 --push \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.version=$VERSION" \
             --tag "$IMAGE:$VERSION" --tag "$IMAGE:latest" .
           docker buildx imagetools inspect "$IMAGE:$VERSION"
@@ -72,7 +87,7 @@ jobs:
           sha256sum foliodock-*.tar.gz compose.yaml > SHA256SUMS
       - name: Publish GitHub release
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
+          gh release create "$RELEASE_TAG" --verify-tag \
             --title "FolioDock $VERSION" --notes-file RELEASE.md \
             compose.yaml SHA256SUMS foliodock-*.tar.gz
       - name: Sign out of the registry
