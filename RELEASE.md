@@ -1,4 +1,4 @@
-FolioDock 0.1.0 is a self-hosted, read-only portfolio for wallets, exchanges and DeFi.
+FolioDock is a self-hosted, read-only portfolio for wallets, exchanges and DeFi.
 
 - Explore the demo, then unlock your own workspace.
 - Add public addresses and read-only Coinbase and Kraken connections.
@@ -7,16 +7,23 @@ FolioDock 0.1.0 is a self-hosted, read-only portfolio for wallets, exchanges and
 
 ### Install on a server
 
-Download `compose.yaml` and the archive for your CPU below. Choose `amd64` for x86-64 or `arm64` for ARM64. On the server, in the same folder, run the following commands with the matching archive name.
+Save `compose.yaml` and `example.env` in the same directory on the server. Compose publishes port 3000 on all host interfaces by default. For localhost or SSH-only access, change `3000:3000` to `127.0.0.1:3000:3000` first.
+
+For a new installation, create the required `.env` file. Keep your original file when upgrading.
 
 ```sh
-docker load -i foliodock-0.1.0-linux-amd64.tar.gz
-docker compose up -d --pull never
+test -f .env || (umask 077 && cp example.env .env)
+```
+
+The default image is `ghcr.io/zamnzim/foliodock:latest`. Sign in to GHCR if needed, then run the following commands.
+
+```sh
+docker compose up -d --wait
 docker compose exec foliodock cat /data/access-code
 ```
 
-Alternatively, sign in to GHCR with package read access and use `docker compose up -d` without an archive. The image is `ghcr.io/zamnzim/foliodock:0.1.0`.
+For an offline install, download the `amd64` or `arm64` archive and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with the loaded version tag and run `docker compose up -d --pull never --wait`.
 
-Open http://127.0.0.1:3000 on the host or through an SSH tunnel. Select **Demo portfolio → My portfolio** and enter the generated password. Keep the password and volume private.
+Open http://127.0.0.1:3000 on the host or use an SSH tunnel. Select **Demo portfolio → My portfolio** and enter the generated password. If you set `FOLIODOCK_PASSWORD`, skip the access-code command and use your configured password instead.
 
-See the [installation and coverage guide](https://github.com/zamnzim/FolioDock/blob/v0.1.0/README.md) for remote access, API permissions, supported providers, and backup instructions. Network and protocol coverage depends on your providers. Unsupported positions can be recorded manually.
+See the [installation and coverage guide](https://github.com/zamnzim/FolioDock#readme) for remote access, API permissions, supported providers, and backup instructions. Network and protocol coverage depends on your providers. Unsupported positions can be recorded manually.

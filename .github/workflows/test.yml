@@ -20,4 +20,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - run: docker compose config --quiet
+      - name: Validate Compose with the example settings
+        run: |
+          cp example.env .env
+          docker compose config --quiet

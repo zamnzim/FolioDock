@@ -17,7 +17,7 @@ A self-hosted, read-only dashboard for your crypto and DeFi portfolio. Track pub
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock:0.1.0`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.1.0`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
 | Network | Outbound HTTPS is needed for live balances and prices. You can explore the demo without API keys. |
@@ -32,11 +32,7 @@ For a private [GitHub package](https://github.com/zamnzim/FolioDock/pkgs/contain
 docker login ghcr.io -u YOUR_GITHUB_USERNAME
 ```
 
-Pull the release for your host’s architecture.
-
-```sh
-docker pull ghcr.io/zamnzim/foliodock:0.1.0
-```
+Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Docker downloads the image for your host’s architecture on first start.
 
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
@@ -50,7 +46,7 @@ sha256sum --check --ignore-missing SHA256SUMS &&
   docker load -i "foliodock-0.1.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-Continue with either deployment method below. Both use the image you just loaded.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.1.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -63,18 +59,17 @@ mkdir -p foliodock
 cd foliodock
 ```
 
-**2. Save [compose.yaml](https://github.com/zamnzim/FolioDock/releases/download/v0.1.0/compose.yaml)** in that directory, or copy the following into a file named `compose.yaml`.
+**2. Save [compose.yaml](compose.yaml) and [example.env](example.env)** in that directory. The Compose file should look like this.
 
 ```yaml
 services:
   foliodock:
-    image: ${FOLIODOCK_IMAGE:-ghcr.io/zamnzim/foliodock:0.1.0}
+    image: ghcr.io/zamnzim/foliodock:latest
     restart: unless-stopped
     ports:
-      - "${FOLIODOCK_BIND:-127.0.0.1}:${FOLIODOCK_PORT:-3000}:3000"
-    environment:
-      FOLIODOCK_PASSWORD: ${FOLIODOCK_PASSWORD:-}
-      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      - 3000:3000
+    env_file:
+      - .env
     volumes:
       - foliodock-data:/data
     read_only: true
@@ -86,14 +81,23 @@ volumes:
   foliodock-data:
 ```
 
-**3. Start FolioDock and check its status.** The service should report `healthy`.
+> [!WARNING]
+> Docker [publishes port 3000 on all host interfaces](https://docs.docker.com/engine/network/port-publishing/#setting-the-default-bind-address-for-containers) by default. Restrict access to trusted networks. For local access or an SSH tunnel only, change the mapping to `127.0.0.1:3000:3000` before starting.
+
+**3. Create the required `.env` file.** This command preserves an existing file. You can keep the defaults or [customize the settings](#configuration) before startup.
+
+```sh
+test -f .env || (umask 077 && cp example.env .env)
+```
+
+**4. Start FolioDock and check its status.** The service should report `healthy`.
 
 ```sh
 docker compose up -d --wait
 docker compose ps
 ```
 
-**4. Get your generated password.** Keep the output private. Skip this step if you set `FOLIODOCK_PASSWORD`.
+**5. Get your generated password.** Keep the output private. Skip this step if you set `FOLIODOCK_PASSWORD`.
 
 ```sh
 docker compose exec foliodock cat /data/access-code
@@ -137,7 +141,7 @@ Open **[http://127.0.0.1:3000](http://127.0.0.1:3000)** on the machine running D
 
 ### Remote server
 
-Both install methods bind to the server’s loopback interface. On **your computer**, replace `user@server` with the server’s SSH login and keep this tunnel running.
+Compose exposes port 3000 on the host network. The standalone command binds to localhost. To access either installation over SSH, run this command on **your computer**, replacing `user@server` with the server’s SSH login. Keep the tunnel running.
 
 ```sh
 ssh -N -L 127.0.0.1:3001:127.0.0.1:3000 user@server
@@ -157,18 +161,14 @@ Open **[http://127.0.0.1:3001](http://127.0.0.1:3001)** on your computer. The tu
 
 ## Configuration
 
-The defaults work without an environment file. To customize them, use the settings for your deployment method.
+**Docker Compose** loads application settings from `.env` beside `compose.yaml`. Copy [example.env](example.env) for a new installation. **Docker run** can use the same file by adding `--env-file .env` before the image name.
 
-- **Docker Compose** reads a private `.env` file beside `compose.yaml`. See [`.env.example`](.env.example).
-- **Docker run** accepts `FOLIODOCK_PASSWORD` and `SECURE_COOKIE` through `--env-file .env`. Insert that flag before the image name. Set the port, bind address and image directly in the command.
+| Setting in `.env` | Default | Purpose |
+| --- | --- | --- |
+| `FOLIODOCK_PASSWORD` | Empty | Leave blank to generate a password on first start, or supply your own before creating the portfolio. |
+| `SECURE_COOKIE` | `false` | Set to `true` for HTTPS-only access. |
 
-| Setting | Default | Docker Compose | Docker run |
-| --- | --- | --- | --- |
-| Host port | `3000` | `FOLIODOCK_PORT=8080` | Change the mapping to `--publish 127.0.0.1:8080:3000` |
-| Bind address | `127.0.0.1` | `FOLIODOCK_BIND` | First field of `--publish` |
-| Image version | `0.1.0` | `FOLIODOCK_IMAGE` with the full image reference | Last argument to `docker run` |
-| Portfolio password | Generated on first start | `FOLIODOCK_PASSWORD` | `FOLIODOCK_PASSWORD` in the env file |
-| HTTPS-only session cookie | `false` | `SECURE_COOKIE=true` | `SECURE_COOKIE=true` in the env file |
+Set the image tag and host port directly in `compose.yaml` or the `docker run` command. For example, `8080:3000` uses host port 8080 and keeps the container on port 3000. Run `docker compose up -d` to apply changes to a Compose deployment.
 
 > [!IMPORTANT]
 > The password unlocks the encrypted portfolio. If you supply one, use 12–512 characters and keep the original value for the lifetime of the volume. Changing it prevents FolioDock from reading the data. The generated password is stored alongside the encrypted file, so protect the entire volume and any backups.
@@ -209,9 +209,9 @@ Encrypt backups separately and keep any custom password safe. To restore, stop t
 
 ### Update FolioDock
 
-Back up first. Check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest) for the new image tag. The examples above pin version `0.1.0`.
+Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep your original `.env` and data volume.
 
-- **Docker Compose** — Update the image tag in `compose.yaml` or set `FOLIODOCK_IMAGE` in `.env`. Run `docker compose pull`, then `docker compose up -d --wait` in the same project directory.
+- **Docker Compose** — Run `docker compose pull`, then `docker compose up -d --wait` in the same project directory to update `latest`. To stay on a specific release, replace `latest` with its version in `compose.yaml`.
 - **Docker run** — Pull the new image first. Run `docker stop foliodock` and `docker rm foliodock`. Repeat the [run command](#docker-run) with the new tag, the same volume and your original options.
 - **Archive installs** — Load the new archive with `docker load` in place of the pull step, then use the matching tag.
 
@@ -223,6 +223,7 @@ Back up first. Check the [latest release](https://github.com/zamnzim/FolioDock/r
 | Symptom | What to check |
 | --- | --- |
 | `denied` or `unauthorized` on pull | Confirm your GitHub account has package access and sign in again with a classic token that has `read:packages`. You can also [load the archive](#get-the-image). |
+| Compose cannot find `.env` | Copy [example.env](example.env) to `.env` beside `compose.yaml`. For an existing portfolio, restore the original password settings. |
 | Port 3000 is in use | Change the host port in [Configuration](#configuration). Keep the container port at 3000. |
 | Browser cannot connect | Run `curl -fsS http://127.0.0.1:3000/api/health` on the Docker host. Expect `{"ok":true}`. For a remote host, check the SSH tunnel and use local port 3001. |
 | `/data/access-code` is missing | If you set `FOLIODOCK_PASSWORD`, sign in with that password. Otherwise check the container logs and volume permissions. |
@@ -298,6 +299,7 @@ To build the container from a checkout, run the following commands with Git acce
 ```sh
 git clone https://github.com/zamnzim/FolioDock.git
 cd FolioDock
+cp example.env .env
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
@@ -314,7 +316,7 @@ npm start
 
 For hot reload, run `npm run dev` and `npm run ui` in separate terminals. The Vite server proxies API requests to the loopback server on port 3000. The local generated password is in `data/access-code`. Use disposable development data.
 
-The [release workflow](.github/workflows/release.yml) tests a version tag, builds Linux amd64 and arm64 images, publishes them to GHCR and attaches Compose, compressed Docker archives and checksums to the GitHub release.
+The [release workflow](.github/workflows/release.yml) tests a version tag, builds Linux amd64 and arm64 images, publishes them to GHCR and attaches `compose.yaml`, `example.env`, compressed Docker archives and checksums to the GitHub release.
 
 </details>
 

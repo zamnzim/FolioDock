@@ -56,7 +56,8 @@ jobs:
         run: |
           version=$(node -p "require('./package.json').version")
           test "$RELEASE_TAG" = "v$version"
-          grep -F "foliodock:$version}" compose.yaml
+          cp example.env .env
+          test "$(docker compose config --images)" = "ghcr.io/${GITHUB_REPOSITORY,,}:latest"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - name: Sign in to GitHub Container Registry
@@ -64,8 +65,8 @@ jobs:
       - name: Build and test the release
         run: |
           docker buildx create --name foliodock-builder --driver docker-container --use
-          docker buildx build --platform linux/amd64 --load -t "$IMAGE:$VERSION" .
-          docker compose up -d --wait --wait-timeout 90
+          docker buildx build --platform linux/amd64 --load -t "$IMAGE:latest" .
+          docker compose up -d --pull never --wait --wait-timeout 90
           curl --fail --retry 4 http://127.0.0.1:3000/api/health
           docker compose down --volumes
       - name: Publish the multi-platform image
@@ -84,12 +85,12 @@ jobs:
             docker image save --platform "linux/$arch" "$IMAGE:$VERSION" | gzip -1 > "$file"
             gzip --test "$file"
           done
-          sha256sum foliodock-*.tar.gz compose.yaml > SHA256SUMS
+          sha256sum foliodock-*.tar.gz compose.yaml example.env > SHA256SUMS
       - name: Publish GitHub release
         run: |
           gh release create "$RELEASE_TAG" --verify-tag \
             --title "FolioDock $VERSION" --notes-file RELEASE.md \
-            compose.yaml SHA256SUMS foliodock-*.tar.gz
+            compose.yaml example.env SHA256SUMS foliodock-*.tar.gz
       - name: Sign out of the registry
         if: always()
         run: docker logout ghcr.io
