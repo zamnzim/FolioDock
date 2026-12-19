@@ -1,16 +1,17 @@
-FolioDock 0.6.0 brings network filters, combined holdings and clearer 24-hour price changes.
+FolioDock 0.6.1 adds **Kraken Earn** to the Staking page, Overview and Kraken account details.
 
-- Tokens and stocks show **24h %** in the table and asset details. The dollar columns show current prices and values. Portfolio-wide dollar P&L is still available on Overview.
-- Saved prices and public history fill missing daily token changes. A dash means there is no reliable comparison.
-- Click a combined holding to see the balances behind its network and exchange badges. Filter Overview, Assets or Wallets to one network. History by chain for All EVM wallets starts with new snapshots.
-- Expanse and Ether1 (Etho Protocol) bring public native balance coverage to 50 of 69 EVM networks. **API keys** now supports a RouteMesh RPC key and a thirdweb Client ID. Eleven additional networks have optional lookups that remain unverified with credentials. Eight require manual tracking. See the [network list and setup instructions](https://github.com/zamnzim/FolioDock/blob/v0.6.0/README.md#additional-evm-networks).
-- Select **Refresh balances** after upgrading. Set **Minimum asset value (USD)** to `0` if you want to see unpriced balances such as ETHO. Token, NFT and DeFi coverage varies by network.
+- Select **Refresh balances** to load Earn positions using your existing Kraken **Query Funds** key.
+- Open a position to see the strategy, total earned in tokens and Kraken’s estimated APR range when available.
+- Spot balances remain in Assets. FolioDock reconciles Earn allocations against Kraken balances to avoid double counting. Check for overlap if you previously entered Earn positions manually.
+- When Kraken’s Earn endpoints fail, marked balances still appear under Staking. Review **API keys → API status** for the affected endpoint.
+
+See [Kraken Earn setup and screenshots](https://github.com/zamnzim/FolioDock/blob/v0.6.1/README.md#kraken-earn).
 
 ### Upgrade
 
 Back up your volume before starting the new version. Upgrades from versions before 0.5.0 move existing data into **My portfolio**. Restore that backup if you need to return to an earlier version.
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.6.0`.
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.6.1`.
 
 ### Install on a server
 

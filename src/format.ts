@@ -1,6 +1,7 @@
 import { locationsOf } from '../shared/locations.ts'
 import {
   dailyPnL,
+  isKrakenEarn,
   priceKey,
   positionKind,
   holdingKey,
@@ -23,6 +24,20 @@ export function money(x: number | null | undefined, compact = false) {
 }
 export const quantity = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 8 })
 export const percent = (x: number, digits = 2) => Math.abs(x).toFixed(digits) + '%'
+export function stakingRate(p: Position) {
+  if (isKrakenEarn(p)) {
+    const range = p.aprEstimate
+    const rate =
+      range &&
+      (range.low === range.high ? range.low.toFixed(2) : range.low.toFixed(2) + '–' + range.high.toFixed(2))
+    return { label: 'Est. APR', value: rate ? rate + '%' : undefined, unit: 'APR' }
+  }
+  return {
+    label: p.apySource ? 'Est. APY' : 'APY',
+    value: p.apy == null ? undefined : p.apy.toFixed(2) + '%',
+    unit: 'APY',
+  }
+}
 export function ago(at?: number) {
   if (!at) return 'Not synced'
   const mins = Math.floor((Date.now() - at) / 60000)

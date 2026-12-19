@@ -49,6 +49,7 @@ test('Coinbase uses a short-lived signed token, paginates and counts held balanc
 test('Kraken signs the read-only balance call and normalizes asset codes', async (t) => {
   const secret = Buffer.from('illustrative value')
   mock(t, (url, init) => {
+    if (url.endsWith('/Earn/Allocations')) return { error: [], result: { items: [] } }
     assert.equal(url, 'https://api.kraken.com/0/private/Balance')
     const body = String(init.body)
     const nonce = new URLSearchParams(body).get('nonce')!

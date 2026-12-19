@@ -49,7 +49,11 @@ export function source(url: string) {
   if (hostname.endsWith('.rpc.thirdweb.com') && pathname !== '/') return 'thirdweb'
   if (hostname === 'api.robinhood.com')
     return pathname.endsWith('/assets') ? 'Robinhood stock registry' : 'Robinhood stock prices'
-  if (hostname === 'api.kraken.com') return pathname.includes('/private/') ? 'Kraken' : 'Kraken prices'
+  if (hostname === 'api.kraken.com') {
+    if (pathname === '/0/private/Earn/Allocations') return 'Kraken Earn allocations'
+    if (pathname === '/0/private/Earn/Strategies') return 'Kraken Earn strategies'
+    return pathname.includes('/private/') ? 'Kraken' : 'Kraken prices'
+  }
   if (hostname === 'api.exchange.coinbase.com' && pathname.endsWith('/stats')) return 'Coinbase price history'
   if (hostname === 'coins.llama.fi' && pathname.startsWith('/prices/historical/'))
     return 'DefiLlama price history'
@@ -104,6 +108,7 @@ export function responseProblem(name: string, data: any): string | undefined {
   if (
     (name === 'Coinbase' && !Array.isArray(data.accounts)) ||
     (name === 'Kraken' && !data.result) ||
+    (name.startsWith('Kraken Earn ') && !Array.isArray(data.result?.items)) ||
     (name === 'Helius' && data.result == null) ||
     (name === 'Zerion' && !Array.isArray(data.data)) ||
     (name === 'Vybe' && !Array.isArray(data.data?.portfolio ?? data.portfolio)) ||

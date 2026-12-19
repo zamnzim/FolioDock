@@ -97,6 +97,7 @@ test('Solana matches exact mints, scales Helius xStocks once and scopes each pro
 test('Kraken spot covers Midnight and Earn while Kraken xStocks use Jupiter references without forwarding account keys', async (t) => {
   const calls = mock(t, (u) => {
     if (u.pathname.endsWith('/Balance')) return { result: { MIDNIGHT: '10', 'AAPLx.T': 2, 'ETH.S': '0.1' } }
+    if (u.pathname.endsWith('/Earn/Allocations')) return { result: { items: [] } }
     if (u.pathname === '/price/v3') return { [apple]: { usdPrice: 2000, stockData: { price: 210 } } }
     if (u.pathname.endsWith('Ticker'))
       return {
@@ -122,8 +123,12 @@ test('Kraken spot covers Midnight and Earn while Kraken xStocks use Jupiter refe
   assert.equal(sum(ps), 720.5)
   assert.equal(ps[1].priceSource, 'Jupiter stock reference')
   assert.ok(!calls.some((c) => c.url.searchParams.has('asset_class')))
-  assert.equal(calls.filter((c) => c.headers.has('API-Key')).length, 1)
-  assert.equal(calls.filter((c) => c.headers.has('API-Sign')).length, 1)
+  for (const header of ['API-Key', 'API-Sign']) {
+    assert.deepEqual(
+      calls.filter((c) => c.headers.has(header)).map((c) => c.url.href),
+      ['https://api.kraken.com/0/private/Balance', 'https://api.kraken.com/0/private/Earn/Allocations'],
+    )
+  }
 })
 test('Helius uses the issuer multiplier when Jupiter supplies only the stock reference. Public RPC shares stay unchanged', async (t) => {
   mock(t, (u) =>

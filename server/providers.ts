@@ -1,6 +1,5 @@
 import { source, report, responseProblem } from './health.ts'
-import { stockSymbols, stockLogo } from './tokens.ts'
-import { createHash, createHmac, createPrivateKey, randomBytes, sign } from 'node:crypto'
+import { createPrivateKey, randomBytes, sign } from 'node:crypto'
 import { type Position, type Provider } from '../shared/model.ts'
 
 export type Key = { key: string; secret?: string }
@@ -271,65 +270,4 @@ export async function coinbase(key: Key) {
   throw new ProviderError('Incomplete Coinbase account list.')
 }
 
-export function krakenSign(path: string, body: string, nonce: string, secret: string) {
-  const digest = createHash('sha256')
-    .update(nonce + body)
-    .digest()
-  return createHmac('sha512', Buffer.from(secret, 'base64')).update(path).update(digest).digest('base64')
-}
-let previous = 0
-export async function kraken(key: Key) {
-  const path = '/0/private/Balance'
-  const nonce = String((previous = Math.max(Date.now(), previous + 1)))
-  const body = 'nonce=' + nonce
-  const data = await request('https://api.kraken.com' + path, {
-    method: 'POST',
-    headers: {
-      'API-Key': key.key,
-      'API-Sign': krakenSign(path, body, nonce, key.secret!),
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body,
-  })
-  if (data.error?.length || !data.result)
-    throw new ProviderError('Kraken rejected the request. Check Query Funds and API credentials.')
-  const names: Record<string, string> = {
-    MIDNIGHT: 'NIGHT',
-    XXBT: 'BTC',
-    XBT: 'BTC',
-    XETH: 'ETH',
-    XXRP: 'XRP',
-    XLTC: 'LTC',
-    XXLM: 'XLM',
-    XDG: 'DOGE',
-    XXDG: 'DOGE',
-    XZEC: 'ZEC',
-    XXMR: 'XMR',
-    ZUSD: 'USD',
-    ZEUR: 'EUR',
-    ZGBP: 'GBP',
-    ZCAD: 'CAD',
-    ZJPY: 'JPY',
-    ZAUD: 'AUD',
-  }
-  return Object.entries(data.result)
-    .filter(([, v]) => num(v) !== 0)
-    .map(([id, v]) => {
-      const asset = id.replace(/\.(S|M|F|B|T)$/, '')
-      const stock = stockSymbols.has(asset) ? asset : id.endsWith('.T') ? asset.replace(/X$/, 'x') : undefined
-      if (stock && stockSymbols.has(stock)) {
-        const p = coin(stock, v, 'Kraken', stockSymbols.get(stock))
-        delete p.coinId
-        return { ...p, id, logo: stockLogo(stock), assetClass: 'stock' as const }
-      }
-      const symbol = names[asset] || asset
-      const staked = id.endsWith('.S')
-      const label = symbol === 'NIGHT' ? 'Midnight' : symbol === 'VVV' ? 'Venice Token' : symbol
-      return {
-        ...coin(symbol, v, 'Kraken', id === asset ? label : label + ' · Earn'),
-        id,
-        logo: 'kraken/' + symbol.toLowerCase(),
-        ...(staked ? { staking: true, protocol: 'Kraken', category: 'Staking' } : {}),
-      }
-    })
-}
+export { kraken, krakenSign } from './kraken.ts'

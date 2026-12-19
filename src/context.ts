@@ -75,7 +75,7 @@ export const keyInfo: Record<Provider, { detail: string; hint: string; url: stri
   },
   Kraken: {
     detail: 'Spot and Earn balances',
-    hint: 'Use a dedicated spot API key with Query Funds permission only. Disable trading and withdrawals.',
+    hint: 'Use a spot API key with Query Funds permission only. Earn balances appear in Staking. Keep transfers, trading and withdrawals disabled.',
     url: 'https://pro.kraken.com/app/settings/api',
   },
   Helius: {

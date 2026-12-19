@@ -177,6 +177,7 @@ export type Position = {
   protocol?: string
   category?: string
   apy?: number
+  aprEstimate?: { low: number; high: number }
   earned?: number
   earnedSource?: 'estimated' | 'tracked' | 'reported' | 'manual'
   apySource?: string
@@ -255,8 +256,22 @@ export function dailyPnL(ps: Position[]) {
   return { delta, base: sum(priced) - delta, covered: priced.length }
 }
 export type Section = 'defi' | 'staking'
+export function krakenEarnProduct(id: string) {
+  if (id.endsWith('.S')) return 'Staking'
+  if (id.endsWith('.M')) return 'Opt-in rewards'
+  if (id.endsWith('.F')) return 'Auto Earn'
+  if (id.endsWith('.B')) return 'Earn balance'
+}
+export function isKrakenEarn(p: Position) {
+  return (
+    p.chain === 'Kraken' &&
+    !p.manual &&
+    (!p.assetClass || p.assetClass === 'token') &&
+    (p.category === 'Kraken Earn' || !!krakenEarnProduct(p.id))
+  )
+}
 export function positionKind(p: Position): Section | 'asset' {
-  if (p.staking || (p.chain === 'Kraken' && p.id.endsWith('.S'))) return 'staking'
+  if (p.staking || isKrakenEarn(p)) return 'staking'
   if (!p.protocol) return 'asset'
   if (p.pool) return 'defi'
   const category = p.category ?? ''

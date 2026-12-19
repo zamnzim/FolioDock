@@ -1152,7 +1152,7 @@ tbody tr:hover,
 }
 .stake:not(.compact) {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.15fr) minmax(80px, 0.65fr) 16px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.15fr) minmax(103px, 0.7fr) 16px;
   gap: 18px;
   padding-block: 19px;
 }
@@ -1167,7 +1167,7 @@ tbody tr:hover,
 }
 .stake-detail {
   display: grid;
-  grid-template-columns: 2fr 1fr;
+  grid-template-columns: minmax(0, 1.5fr) minmax(108px, 1fr);
   padding: 16px;
   border-radius: 12px;
   background: #182229;

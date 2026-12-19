@@ -27,6 +27,8 @@ import {
   type Account,
   type Position,
   positionKind,
+  isKrakenEarn,
+  krakenEarnProduct,
   type Section,
   type AssetClass,
   inTotal,
@@ -40,7 +42,7 @@ import {
 import { Logo, AssetLogo, SourceLogo } from './icons.tsx'
 import { filterAccounts, filterHistory } from './networks.ts'
 import { locationOf } from '../shared/locations.ts'
-import { assets, money, quantity, ago } from './format.ts'
+import { assets, money, quantity, ago, stakingRate } from './format.ts'
 import { Allocation, Balance, Quote, Change, Sparkline } from './charts.tsx'
 import { useUI } from './context.ts'
 
@@ -385,7 +387,8 @@ function PoolRow({ p, a }: { p: Position; a: Account }) {
 }
 function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }) {
   const { open, hidden } = useUI()
-  const apy = p.apy == null ? '—' : p.apy.toFixed(2) + '%'
+  const rate = stakingRate(p)
+  const earn = isKrakenEarn(p)
   const earned = p.earned == null ? '—' : hidden ? '••••' : quantity(p.earned) + ' ' + p.symbol
   const source =
     p.earnedSource === 'estimated'
@@ -398,6 +401,7 @@ function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }
   const label = p.protocol || p.chain
   const validator =
     p.poolName ??
+    (earn ? krakenEarnProduct(p.id) : undefined) ??
     (p.validator
       ? stripAddress(p.validator)
       : p.name !== p.chain && p.name !== p.symbol && p.name !== label && p.name !== p.category
@@ -413,7 +417,13 @@ function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }
         <span>
           <b>
             {p.symbol} ·{' '}
-            {p.category === 'Staking' ? (label === p.symbol ? 'Staked' : label) : p.category || label}
+            {earn
+              ? 'Kraken Earn'
+              : p.category === 'Staking'
+                ? label === p.symbol
+                  ? 'Staked'
+                  : label
+                : p.category || label}
           </b>
           <small title={validator}>
             {validator ? validator + ' · ' : ''}
@@ -423,9 +433,9 @@ function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }
       </span>
       <span className="right stake-amount">
         <b>{hidden ? '••••' : money(p.price == null ? null : value(p))}</b>
-        <small className={short && p.apy != null ? 'up' : ''}>
-          {short && p.apy != null
-            ? apy + ' APY'
+        <small className={short && rate.value ? 'up' : ''}>
+          {short && rate.value
+            ? rate.value + ' ' + rate.unit
             : p.aggregate
               ? p.chain
               : hidden
@@ -440,8 +450,8 @@ function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }
             <b className={p.earned != null ? 'up' : ''}>{earned}</b>
           </span>
           <span className="right stake-apy">
-            <small>{p.apySource ? 'Est. APY' : 'APY'}</small>
-            <b>{apy}</b>
+            <small>{rate.label}</small>
+            <b>{rate.value ?? '—'}</b>
           </span>
           <ChevronRight size={16} />
         </>
@@ -523,7 +533,7 @@ function Positions({
           title={staking ? 'No staking positions' : 'No DeFi positions'}
           detail={
             staking
-              ? 'Sync a wallet with delegated tokens or add a staking position from an account.'
+              ? 'Sync a wallet with delegated tokens, connect Kraken Earn or add a staking position from an account.'
               : 'Add Zerion or DeBank for EVM, Vybe for broader Solana coverage, or a manual position from an account.'
           }
         />

@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import {
   positionKind,
+  isKrakenEarn,
+  krakenEarnProduct,
   type Provider,
   type Exchange,
   type Account,
@@ -36,7 +38,7 @@ import { useUI, keyInfo, type Modal } from './context.ts'
 import { Logo, AssetLogo, LocationLogo } from './icons.tsx'
 import { locationOf } from '../shared/locations.ts'
 import { filterAccounts } from './networks.ts'
-import { ago, assets, money, quantity } from './format.ts'
+import { ago, assets, money, quantity, stakingRate } from './format.ts'
 import { AccountIcon } from './portfolio.tsx'
 import { Change, Sparkline, Quote } from './charts.tsx'
 
@@ -462,8 +464,10 @@ function AddExchange({ initial }: { initial?: Exchange }) {
         <input name="name" required maxLength={60} defaultValue={exchange} />
       </label>
       <p>
-        FolioDock will fetch balances with the saved {exchange} API key. Review sync status on the account
-        page.
+        FolioDock will fetch balances with the saved {exchange} API key.{' '}
+        {exchange === 'Kraken'
+          ? 'Earn balances appear in Staking. Spot balances stay in Assets.'
+          : 'Review sync status on the account page.'}
       </p>
       {button('Connect ' + exchange)}
     </form>
@@ -1277,28 +1281,31 @@ function Content({ m }: { m: Modal }) {
       const a = data.accounts.find((x) => x.id === m.account.id)
       const p = a?.positions.find((item) => item.id === m.position.id)
       if (!a || !p) return <p>This position is no longer visible in your portfolio.</p>
+      const earn = isKrakenEarn(p)
+      const pool = p.poolName ?? (earn ? krakenEarnProduct(p.id) : undefined)
+      const rate = stakingRate(p)
       return (
         <div className="options">
           <div className="identity">
             <Logo id={p.protocol || p.symbol} fallback={p.symbol} />
             <div>
               <h3>{p.symbol}</h3>
-              <small>
-                {p.category} · {p.chain}
-              </small>
+              <small>{earn ? 'Kraken Earn' : [p.category, p.chain].filter(Boolean).join(' · ')}</small>
             </div>
           </div>
           <h2>{hidden ? '••••' : money(p.price == null ? null : value(p))}</h2>
-          <p>
-            {p.name}{' '}
-            {p.apy != null && positionKind(p) !== 'staking' ? ' · ' + p.apy.toFixed(2) + '% APY' : ''}
-          </p>
+          {!earn && (
+            <p>
+              {p.name}{' '}
+              {p.apy != null && positionKind(p) !== 'staking' ? ' · ' + p.apy.toFixed(2) + '% APY' : ''}
+            </p>
+          )}
           {positionKind(p) === 'staking' && (
             <>
-              {(p.poolName || p.validator) && (
+              {(pool || p.validator) && (
                 <div>
-                  <small>Staking pool or validator</small>
-                  <b>{p.poolName ?? 'Name unavailable'}</b>
+                  <small>{earn ? 'Earn strategy' : 'Staking pool or validator'}</small>
+                  <b>{pool ?? 'Name unavailable'}</b>
                   {p.validator && <code>{p.validator}</code>}
                 </div>
               )}
@@ -1308,8 +1315,8 @@ function Content({ m }: { m: Modal }) {
                   <b>{hidden ? '••••' : p.earned == null ? '—' : quantity(p.earned) + ' ' + p.symbol}</b>
                 </div>
                 <div>
-                  <small>APY</small>
-                  <b>{p.apy == null ? '—' : p.apy.toFixed(2) + '%'}</b>
+                  <small>{rate.label}</small>
+                  <b>{rate.value ?? '—'}</b>
                 </div>
               </div>
               {p.pending != null && (
@@ -1324,8 +1331,13 @@ function Content({ m }: { m: Modal }) {
                       ? 'Manually entered earnings.'
                       : p.earned == null
                         ? 'Reward history unavailable for this position.'
-                        : 'Earnings reported by the provider.'}
+                        : earn
+                          ? 'Kraken reports these rewards for this strategy. They are already reflected in your balances when credited.'
+                          : 'Earnings reported by the provider.'}
               </small>
+              {p.aprEstimate && (
+                <small>Kraken estimates this annual rate before compounding. The rate can change.</small>
+              )}
               {p.apySource && <small>{p.apySource}.</small>}
             </>
           )}

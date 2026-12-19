@@ -257,7 +257,7 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache) {
         : a.exchange === 'Coinbase'
           ? await checked('Coinbase', () => coinbase(key!))
           : a.exchange === 'Kraken'
-            ? await checked('Kraken', () => kraken(key!))
+            ? await checked('Kraken', () => kraken(key!, warnings))
             : await wallet(a, s.keys, warnings, cache)
       if (!a.exchange && !a.manualOnly) positions = await supplement(a, s.keys, positions, warnings)
       a.positions = [...positions.filter((p) => p.quantity !== 0), ...a.positions.filter((p) => p.manual)]

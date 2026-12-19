@@ -17,7 +17,7 @@ A self-hosted, read-only dashboard for multiple crypto and DeFi portfolios. Trac
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.6.0`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.6.1`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
 | Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. You can explore the demo without API keys. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.6.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.6.0) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.6.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.6.0-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.6.1 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.6.1) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.6.1-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.6.1-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.6.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.6.1-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.6.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.6.1` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.6.0
+  ghcr.io/zamnzim/foliodock:0.6.1
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -209,11 +209,21 @@ A positive minimum also hides unpriced tokens and stocks. An NFT with no market 
 
 ### Staking and liquidity pools
 
-- Open **Staking** to see your stake by wallet, the amount earned in tokens and APY where available. Select a position to see the validator, reward source and how the rate was calculated. For unsupported validators, open the account and choose **+ Position → Staking**.
+- Open **Staking** to see your positions by wallet or exchange, the amount earned in tokens and available rates. Select a position to see the validator, reward source and how the rate was calculated. For unsupported validators, open the account and choose **+ Position → Staking**.
 - Solana stakes use the delegation's vote account to look up the validator through [Stakewiz](https://api.stakewiz.com/validators) and [Marinade](https://validators-api.marinade.finance/validators). If the name is unavailable, FolioDock shows a previously resolved name or the validator ID. Pool names also appear for NEAR, Cardano, Cosmos chains and supported indexed positions when available.
 - For Ethereum validators, add the withdrawal address as an **Ethereum** or **All EVM networks** wallet. Enter the comma-separated validator indices when adding or editing the wallet. FolioDock checks withdrawal credentials before counting an indexed balance. Only track a withdrawal address whose stake belongs to you.
 - Open **DeFi positions** and select a liquidity pool to see **Deposits** and **Rewards**. FolioDock uses [Zerion position groups](https://developers.zerion.io/api-reference/wallets/get-wallet-fungible-positions) or [DeBank portfolio items](https://docs.cloud.debank.com/en/readme/api-models/portfolioitemobject) to match the tokens. Set up Zerion for an indexed EVM chain or DeBank for **All EVM networks**. The public RPC scan alone cannot identify Uniswap pools.
 - After upgrading, refresh your accounts and check for overlap with manual entries. Separate Staking and DeFi charts start with new snapshots. Your overall balance history is preserved.
+
+#### Kraken Earn
+
+If Kraken is already connected, select **Refresh balances** and open **Staking**. To connect for the first time, save a Kraken Spot key with **Query Funds** only under **API keys**, then choose **Exchanges → Connect exchange → Kraken**. Leave trading, withdrawals and transfers disabled. FolioDock never moves funds.
+
+- **Kraken Earn** shows active [allocations](https://docs.kraken.com/api-reference/earn/list-earn-allocations) including Auto Earn. Open a row to see the strategy, total rewards in tokens and Kraken’s [estimated APR](https://docs.kraken.com/api-reference/earn/list-earn-strategies) where available. The displayed APR is an annual rate before compounding. A dash means Kraken did not provide that information.
+- The remaining spot amount stays in **Assets**. For example, if you have 120 DOT including 100 DOT in Earn, Staking shows 100 DOT and Assets shows 20 DOT. Previously credited rewards do not increase the portfolio total a second time. Review any manual positions for overlap.
+- If the Earn API fails, FolioDock still shows [balances marked by Kraken](https://docs.kraken.com/api-reference/account-data/get-account-balance) with `.S`, `.M`, `.B` or `.F` under Staking. If balances and allocations disagree, FolioDock keeps the balance and flags the discrepancy. Check the Kraken account’s sync warnings and **API keys → API status** for details.
+
+[![Sample Kraken Earn details showing a bonded DOT position, rewards and estimated APR](docs/screenshots/kraken-earn.png)](docs/screenshots/kraken-earn.png)
 
 ### Free price lookups
 
@@ -354,7 +364,7 @@ Select any screenshot to open the full-size image. These images use synthetic ho
 
 ### Staking
 
-[![Staking balances, total earnings and APY for sample Lido, NEAR and Solana positions](docs/screenshots/staking.png)](docs/screenshots/staking.png)
+[![Staking balances, earnings and rates for Lido, NEAR, Solana and Kraken Earn](docs/screenshots/staking.png)](docs/screenshots/staking.png)
 
 ### Mobile
 
@@ -417,7 +427,7 @@ The network picker includes 167 entries derived from Ledger's currency catalog a
 | Cosmos networks | [17 configured networks](shared/model.ts) including Injective. Public REST providers and Cosmos Directory supply native balances, staking delegations, unbonding and pending native rewards where supported. See [endpoints](server/cosmos.ts). |
 | Other networks | Blockchair, Blockbook and BlockCypher for supported UTXO chains. Public APIs for XRP, TRON, Stellar, Algorand, Sui, Aptos, Tezos, TON, Kaspa, VeChain, Hedera, MultiversX, Stacks, Waves, Filecoin and Flow. See [explorers and RPCs](server/explorers.ts). |
 | Coinbase | One [Advanced Trade account connection](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts) per portfolio. Use a Coinbase App ECDSA / ES256 key name and matching API private key in PEM format with View permission only. Includes available and held amounts. |
-| Kraken | One [Kraken Spot API connection](https://docs.kraken.com/exchange/guides/rest/authentication) per portfolio with Query Funds permission only. Includes Earn balances returned by the Balance endpoint. |
+| Kraken | One [Kraken Spot API connection](https://docs.kraken.com/exchange/guides/rest/authentication) per portfolio with Query Funds permission only. [Kraken Earn](#kraken-earn) appears under Staking with rewards and estimated APR when available. |
 | Prices | [Jupiter references for xStocks](#xstock-reference-prices). Crypto prices use Coinbase and Kraken first, then available provider quotes, [Jupiter](https://developers.jup.ag/docs/portal/setup), optional DefiLlama Pro or CryptoCompare, [CoinGecko](https://docs.coingecko.com/reference/endpoint-overview), [DefiLlama](https://api-docs.defillama.com/) and [DEX Screener](https://docs.dexscreener.com/api/reference). Fallbacks depend on network, token identity and market coverage. See [pricing logic](server/markets.ts). |
 
 Public explorers can rate-limit or block requests. Check the account’s sync warnings for incomplete or stale balances. For unsupported assets use **Manual tracking only**, or open an account and select **+ Position**. Enter a quantity and unit price in USD. Use a negative quantity for a liability. For a net USD position, use quantity 1 and the current net value as the unit price, or quantity −1 for net debt. Manual values stay fixed until edited. Check for overlap with receipt tokens or new provider coverage.
