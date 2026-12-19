@@ -10,7 +10,9 @@ import { blockscout } from '../shared/evm.ts'
 import { request, num, type Keys, firstAvailable, ProviderError } from './providers.ts'
 import { checked } from './health.ts'
 import { scout } from './scout.ts'
-import { artwork } from './tokens.ts'
+import { artwork, stocks } from './tokens.ts'
+import { mintPattern, solItem } from './solana-nfts.ts'
+export { heliusItem } from './solana-nfts.ts'
 
 const enc = encodeURIComponent
 const seaChains: Record<number, string> = {
@@ -34,7 +36,6 @@ const seaChains: Record<number, string> = {
 const magic = 'https://api-mainnet.magiceden.dev/v2/'
 const sea = 'https://api.opensea.io/api/v2/'
 const contractPattern = /^0x[0-9a-f]{40}$/i
-const mintPattern = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 function read(url: string, headers: Record<string, string> = {}) {
   return request(url, { headers, signal: AbortSignal.timeout(6000) })
 }
@@ -72,61 +73,110 @@ function evmItem(
     ...artwork(image),
   }
 }
-function solItem(mint: string, name: string, collection: string, image: unknown): Position {
-  const symbol = String(collection || 'Solana NFT').slice(0, 60)
-  return {
-    id: 'nft-sol-' + mint,
-    assetClass: 'nft',
-    contract: mint,
-    tokenId: mint,
-    chain: 'Solana',
-    name: String(name || stripAddress(mint)).slice(0, 125),
-    symbol,
-    collection: symbol,
-    quantity: 1,
-    price: null,
-    ...artwork(image),
-  }
-}
-export function heliusItem(item: any) {
-  if (
-    !['V1_NFT', 'V2_NFT', 'LEGACY_NFT', 'ProgrammableNFT', 'MplCoreAsset'].includes(item.interface) ||
-    !mintPattern.test(item.id) ||
-    item.burnt ||
-    item.ownership?.burnt
-  )
+function magicItem(t: any) {
+  if (!mintPattern.test(t?.mintAddress) || t.isSpam || t.burnt || t.isBurnt || stocks.has(t.mintAddress))
     return
-  const meta = item.content?.metadata
-  const collection = item.grouping?.find(
-    (g: { group_key: string }) => g.group_key === 'collection',
-  )?.collection_metadata
-  return solItem(
-    item.id,
-    meta?.name,
-    collection?.name || meta?.symbol,
-    item.content?.files?.[0]?.cdn_uri || item.content?.links?.image,
-  )
+  const slug = typeof t.collection === 'string' ? t.collection.trim() : ''
+  // A collection slug is only required for pricing. Many standalone NFTs
+  // and membership badges are returned by the wallet endpoint without one.
+  if (t.supply != null && Number(t.supply) !== 1) return
+  if (!slug && t.supply == null && !t.name && !t.image) return
+  const p = solItem(t.mintAddress, t.name, t.collectionName || slug, t.image)
+  if (slug) p.slug = slug
+  return p
 }
+
 async function magicItems(address: string) {
   const rows: Position[] = []
   for (let offset = 0; offset < 1000; offset += 100) {
     const page = await read(magic + 'wallets/' + enc(address) + '/tokens?limit=100&offset=' + offset)
     if (!Array.isArray(page)) throw new ProviderError('Invalid NFT list.')
     for (const t of page) {
-      if (
-        !mintPattern.test(t.mintAddress) ||
-        t.isSpam ||
-        (t.supply != null && Number(t.supply) !== 1) ||
-        !t.collection
-      )
-        continue
-      const p = solItem(t.mintAddress, t.name, t.collectionName || t.collection, t.image)
-      rows.push({ ...p, slug: String(t.collection) })
+      const item = magicItem(t)
+      if (item) rows.push(item)
     }
     if (page.length < 100) return rows
   }
   throw new ProviderError('NFT pagination limit reached.')
 }
+
+function mergeSolanaItem(owned: Position | undefined, market: Position) {
+  if (!owned) return market
+  const item = { ...owned, ...market, quantity: owned.quantity }
+  if (market.name === stripAddress(market.contract!)) item.name = owned.name
+  if (market.collection === 'Solana NFT') {
+    item.collection = owned.collection
+    item.symbol = owned.symbol
+  }
+  return item
+}
+
+async function solanaItems(
+  address: string,
+  base: Position[],
+  previous: Position[],
+  helius: boolean,
+  warnings: string[],
+) {
+  const owned = new Map<string, Position>()
+  const held = new Map<string, Position>()
+  for (const p of base) {
+    if (!p.contract || p.protocol || p.manual || p.quantity <= 0) continue
+    if (p.assetClass === 'nft') owned.set(p.contract, p)
+    else held.set(p.contract, p)
+  }
+  // Trust a previous identification only if the mint is still in the wallet.
+  // Rebuild without carrying a prior estimate into the next refresh.
+  for (const saved of previous) {
+    if (!saved.contract) continue
+    const current = owned.get(saved.contract)
+    const token = held.get(saved.contract)
+    if (current) {
+      if (current.name === stripAddress(saved.contract)) current.name = saved.name
+      current.nonTransferable ??= saved.nonTransferable
+      if (current.collection === 'Solana NFT') current.symbol = current.collection = saved.symbol
+    } else if (
+      token &&
+      !token.assetClass &&
+      !token.coinId &&
+      !token.tokenDecimals &&
+      (token.quantity === 1 || saved.nonTransferable)
+    ) {
+      const p = solItem(saved.contract, saved.name, saved.collection, saved.artUrl)
+      p.nonTransferable = token.nonTransferable || saved.nonTransferable
+      p.quantity = token.quantity
+      owned.set(saved.contract, p)
+    }
+  }
+  try {
+    for (const market of await magicItems(address)) {
+      const mint = market.contract!
+      const token = held.get(mint)
+      if (token && (token.tokenDecimals || token.coinId || token.assetClass || token.quantity !== 1)) continue
+      // Helius may report an owned collectible under FungibleAsset instead
+      // of the NFT interfaces, especially for Token-2022.
+      if (helius && !token && !owned.has(mint)) continue
+      const item = mergeSolanaItem(owned.get(mint), market)
+      if (token?.nonTransferable) item.nonTransferable = true
+      owned.set(mint, item)
+    }
+  } catch {
+    if (!helius) {
+      warnings.push('Solana NFT discovery failed. Saved items may be stale.')
+      for (const saved of previous)
+        if (saved.contract && !owned.has(saved.contract) && !held.has(saved.contract))
+          owned.set(saved.contract, saved)
+    }
+  }
+  const ps = [...owned.values()]
+  await floors(
+    ps.filter((p) => !p.nonTransferable),
+    undefined,
+    warnings,
+  )
+  return ps
+}
+
 async function seaItems(n: Network, address: string, key: string) {
   const result: Position[] = []
   let next = ''
@@ -273,22 +323,8 @@ export async function nftPositions(a: Account, keys: Keys, base: Position[], war
   const previous = a.positions.filter((p) => !p.manual && p.assetClass === 'nft')
   const address = a.address!
   if (n.id === 'solana') {
-    const owned = new Map(base.filter((p) => p.assetClass === 'nft').map((p) => [p.id, p]))
-    try {
-      for (const p of await magicItems(address)) {
-        const das = owned.get(p.id)
-        if (!keys.Helius || warnings.some((w) => w.startsWith('Helius')) || das)
-          owned.set(p.id, { ...das, ...p })
-      }
-    } catch {
-      if (!keys.Helius || warnings.some((w) => w.startsWith('Helius'))) {
-        warnings.push('Solana NFT discovery failed. Saved items may be stale.')
-        for (const saved of previous) owned.set(saved.id, saved)
-      }
-    }
-    const ps = [...owned.values()]
-    await floors(ps, undefined, warnings)
-    return ps
+    const helius = !!keys.Helius && !warnings.some((w) => w.startsWith('Helius'))
+    return solanaItems(address, base, previous, helius, warnings)
   }
   if (!n.evm) return []
   const chains =

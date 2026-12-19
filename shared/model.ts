@@ -131,6 +131,8 @@ export type AssetClass = 'token' | 'stock' | 'nft'
 export type Position = {
   assetClass?: AssetClass
   tokenId?: string
+  tokenDecimals?: number
+  nonTransferable?: boolean
   slug?: string
   artUrl?: string
   collection?: string

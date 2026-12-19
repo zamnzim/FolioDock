@@ -1,5 +1,5 @@
 import { classify, chainId } from './extra.ts'
-import { heliusItem } from './nfts.ts'
+import { heliusItem, heliusNonTransferable, resolveSolanaMints, splPrograms } from './solana-nfts.ts'
 import { scout } from './scout.ts'
 import { checked } from './health.ts'
 import { solanaYield, solanaNames } from './yields.ts'
@@ -256,7 +256,15 @@ const mints: Record<string, [string, string]> = {
   JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: ['JUP', 'Jupiter'],
   J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn: ['JITOSOL', 'Jito Staked SOL'],
 }
-function spl(id: string, mint: string, amount: unknown, symbol?: string, name?: string, price?: number) {
+function spl(
+  id: string,
+  mint: string,
+  amount: unknown,
+  decimals: number,
+  symbol?: string,
+  name?: string,
+  price?: number,
+): Position {
   const stock = stocks.get(mint)
   const known = stock ?? mints[mint]
   const token = coin(
@@ -270,7 +278,13 @@ function spl(id: string, mint: string, amount: unknown, symbol?: string, name?: 
     token.logo = stockLogo(stock[0])
     token.assetClass = 'stock'
   }
-  return { ...token, id, price: price != null && num(price) > 0 ? num(price) : null, contract: mint }
+  return {
+    ...token,
+    id,
+    tokenDecimals: decimals,
+    price: price != null && num(price) > 0 ? num(price) : null,
+    contract: mint,
+  }
 }
 async function solTokens(address: string, url: string, helius: boolean) {
   const positions: Position[] = []
@@ -285,6 +299,7 @@ async function solTokens(address: string, url: string, helius: boolean) {
         displayOptions: { showFungible: true },
       })
       for (const item of r.items) {
+        if (item.burnt || item.ownership?.burnt) continue
         const nft = heliusItem(item)
         if (nft) {
           positions.push(nft)
@@ -296,10 +311,12 @@ async function solTokens(address: string, url: string, helius: boolean) {
           item.id,
           item.id,
           num(t.balance) / 10 ** num(t.decimals),
+          num(t.decimals),
           t.symbol || item.content?.metadata?.symbol,
           item.content?.metadata?.name,
           t.price_info?.price_per_token,
         )
+        if (heliusNonTransferable(item)) asset.nonTransferable = true
         if (stocks.has(item.id)) asset.rawQuantity = asset.quantity
         positions.push(asset)
       }
@@ -307,15 +324,15 @@ async function solTokens(address: string, url: string, helius: boolean) {
     }
     throw new ProviderError('Incomplete token list. Helius pagination limit reached.')
   }
-  for (const programId of [
-    'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
-    'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
-  ]) {
+  for (const programId of splPrograms) {
     const r = await rpc(url, 'getTokenAccountsByOwner', [address, { programId }, { encoding: 'jsonParsed' }])
     for (const item of r.value) {
       const t = item.account.data.parsed.info
-      if (num(t.tokenAmount.uiAmountString))
-        positions.push(spl(item.pubkey, t.mint, t.tokenAmount.uiAmountString))
+      if (!num(t.tokenAmount.uiAmountString)) continue
+      const asset = spl(item.pubkey, t.mint, t.tokenAmount.uiAmountString, t.tokenAmount.decimals)
+      if (t.extensions?.some((e: { extension: string }) => e.extension === 'nonTransferableAccount'))
+        asset.nonTransferable = true
+      positions.push(asset)
     }
   }
   return positions
@@ -362,7 +379,7 @@ async function solana(address: string, keys: Keys, warnings: string[], previous:
   const urls = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com']
   const helius = keys.Helius && 'https://mainnet.helius-rpc.com/?api-key=' + enc(keys.Helius.key)
   if (helius) urls.unshift(helius)
-  const positions = await firstAvailable(
+  const balances = await firstAvailable(
     'Solana tokens',
     urls.map((url) => async () => {
       const rows = await (url === helius
@@ -372,6 +389,7 @@ async function solana(address: string, keys: Keys, warnings: string[], previous:
       return rows
     }),
   )
+  const positions = await resolveSolanaMints(balances, urls, warnings)
   let indexed: Position[] | undefined
   if (keys.Vybe)
     try {

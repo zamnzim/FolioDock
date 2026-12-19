@@ -20,6 +20,7 @@ import { coin, prices } from '../server/providers.ts'
 import { classify, supplement } from '../server/extra.ts'
 import { monitor } from '../server/health.ts'
 import { portfolioView, refresh, type State } from '../server/store.ts'
+import { heliusItem, resolveSolanaMints, splPrograms } from '../server/solana-nfts.ts'
 import { artwork } from '../server/tokens.ts'
 import tokens from '../server/monerium.json' with { type: 'json' }
 import equities from '../server/xstocks-evm.json' with { type: 'json' }
@@ -224,6 +225,228 @@ test('Solana resolves vote keys through a second directory and replaces an SPL m
   assert.equal(s.history[0].values.solana, 300)
   assert.equal(s.history[0].nfts!.solana, 50)
   assert.ok(!calls.some((c) => c.url.host.includes('marinade') && c.url.href.includes(address)))
+})
+
+test('Multi-edition Token-2022 soulbound badges stay NFTs across ownership, pricing and marketplace changes', async (t) => {
+  const mint = 'B'.repeat(44)
+  const a = account('solana', [{ ...coin('OLD', 1, 'Solana'), contract: mint, id: 'spl-address', price: 80 }])
+  const state: State = { interval: 0, history: [], accounts: [a], keys: {}, includeNfts: true }
+  let owned = true,
+    market = false
+  const calls = mock(t, (u, b) => {
+    if (b.method === 'getBalance') return { result: { value: 0 } }
+    if (b.method === 'getTokenAccountsByOwner')
+      return {
+        result: {
+          value:
+            owned && b.params[1].programId === splPrograms[1]
+              ? [
+                  {
+                    pubkey: 'spl-address',
+                    account: {
+                      data: {
+                        parsed: {
+                          info: {
+                            mint,
+                            tokenAmount: { decimals: 0, uiAmountString: '1' },
+                            extensions: [{ extension: 'nonTransferableAccount' }],
+                          },
+                        },
+                      },
+                    },
+                  },
+                ]
+              : [],
+        },
+      }
+    if (b.method === 'getMultipleAccounts') {
+      if (u.hostname === 'api.mainnet-beta.solana.com') return new Response(null, { status: 429 })
+      return {
+        result: {
+          value: [
+            {
+              owner: splPrograms[1],
+              data: {
+                parsed: {
+                  type: 'mint',
+                  info: {
+                    decimals: 0,
+                    supply: '800',
+                    mintAuthority: 'E'.repeat(44),
+                    extensions: [
+                      { extension: 'nonTransferable' },
+                      {
+                        extension: 'tokenMetadata',
+                        state: {
+                          mint,
+                          name: 'Member badge',
+                          symbol: 'BADGE',
+                          additionalMetadata: [
+                            ['soulbound', 'true'],
+                            ['collection', 'Members'],
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      }
+    }
+    if (b.method === 'getProgramAccounts') return { result: [] }
+    if (u.hostname === 'api.kamino.finance') return { sections: {}, lending: [] }
+    if (u.hostname === 'api-mainnet.magiceden.dev')
+      return market ? [{ mintAddress: mint, supply: 1, name: 'Member', collection: 'members' }] : []
+    return {}
+  })
+  await refresh(state)
+  assert.match(state.health!['api.mainnet-beta.solana.com'].error!, /429/)
+  assert.equal(state.health!['solana-rpc.publicnode.com'].success, true)
+  assert.equal(a.positions[0].name, 'Member badge')
+  assert.equal(a.positions[0].collection, 'Members')
+  market = true
+  await refresh(state)
+  assert.equal(a.positions[0].name, 'Member')
+  assert.equal(a.positions[0].nonTransferable, true)
+  assert.deepEqual(
+    assets([a], state.history).map((p) => [p.assetClass, p.quantity, p.value]),
+    [['nft', 1, null]],
+  )
+  assert.equal(state.history.at(-1)?.values.solana, 0)
+  assert.equal(state.history.at(-1)?.nfts?.solana, 0)
+  assert.equal(
+    calls.filter((c) => c.url.pathname.endsWith('/stats') || c.url.hostname === 'api.jup.ag').length,
+    0,
+  )
+  assert.equal(portfolioView({ ...state, minimumUsd: 0.1 }).accounts[0].positions.length, 0)
+  assert.equal(portfolioView({ ...state, minimumUsd: 0 }).accounts[0].positions.length, 1)
+  market = false
+  owned = false
+  await refresh(state)
+  assert.equal(a.positions.length, 0)
+})
+
+test('Magic Eden can identify a collectionless NFT even if Helius listed an SPL balance', async (t) => {
+  const mint = 'N'.repeat(44),
+    decimal = 'D'.repeat(44)
+  const a = account('solana')
+  const keys = { Helius: { key: 'key' } }
+  let indexed = true
+  const calls = mock(t, (u) =>
+    indexed && u.pathname.includes('wallets/')
+      ? [
+          { mintAddress: mint, supply: 1, name: 'Stand-alone' },
+          { mintAddress: decimal, supply: 1, name: 'Ordinary coin' },
+          { mintAddress: apple, supply: 1, name: 'Stock' },
+          { mintAddress: 'T'.repeat(44), supply: 1, name: 'Unowned' },
+          { mintAddress: 'H'.repeat(44), isSpam: true, name: 'Spam', supply: 1 },
+        ]
+      : [],
+  )
+  const token = { ...coin('SPL', 1, 'Solana'), contract: mint, tokenDecimals: 0 }
+  const ps = await supplement(
+    a,
+    keys,
+    [
+      token,
+      { ...token, contract: decimal, tokenDecimals: 6 },
+      { ...token, contract: apple, assetClass: 'stock' },
+    ],
+    [],
+  )
+  assert.deepEqual(
+    ps.map((p) => p.assetClass ?? 'token'),
+    ['token', 'stock', 'nft'],
+  )
+  const p = ps.find((p) => p.contract === mint)!
+  assert.equal(p.name, 'Stand-alone')
+  assert.equal(p.slug, undefined)
+  assert.equal(calls.length, 1)
+  // The same NFT should no longer be treated as a coin if indexing lags on a later refresh.
+  a.positions = ps
+  indexed = false
+  const withoutMarket = await supplement(a, keys, [token], [])
+  assert.deepEqual(
+    withoutMarket.map((p) => p.assetClass),
+    ['nft'],
+  )
+})
+
+test('Solana mint checks distinguish fixed singletons and Metaplex editions from fungible balances of one', async (t) => {
+  const [fixed, edition, normal, mintable, decimal, wrongProgram] = ['A', 'B', 'C', 'D', 'E', 'F'].map((c) =>
+    c.repeat(44),
+  )
+  const positions = [fixed, edition, normal, mintable, decimal, wrongProgram].map((mint) => ({
+    ...coin('UNIT', 1, 'Solana'),
+    id: mint,
+    contract: mint,
+    tokenDecimals: mint === decimal ? 6 : 0,
+  }))
+  const calls = mock(t, (_u, b) => {
+    const [keys, config] = b.params
+    return {
+      result: {
+        value: keys.map((key: string) =>
+          config.encoding === 'base64'
+            ? key === 'Y'.repeat(44)
+              ? { owner: 'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s', data: ['Bg==', 'base64'] }
+              : null
+            : {
+                owner: key === wrongProgram ? 'not-token' : key === normal ? splPrograms[1] : splPrograms[0],
+                data: {
+                  parsed: {
+                    type: 'mint',
+                    info: {
+                      decimals: 0,
+                      supply: key === normal ? '100000' : '1',
+                      extensions:
+                        key === normal
+                          ? [
+                              { extension: 'nonTransferable' },
+                              { extension: 'tokenMetadata', state: { mint: key, name: 'Loyalty points' } },
+                            ]
+                          : [],
+                      mintAuthority:
+                        key === edition ? 'Y'.repeat(44) : key === mintable ? 'Z'.repeat(44) : null,
+                    },
+                  },
+                },
+              },
+        ),
+      },
+    }
+  })
+  const ps = await resolveSolanaMints(positions, ['https://api.mainnet-beta.solana.com'], [])
+  assert.equal(calls.length, 2)
+  assert.ok(!calls[0].body.includes(decimal))
+  assert.deepEqual(
+    ps.filter((p) => p.assetClass === 'nft').map((p) => p.contract),
+    [fixed, edition],
+  )
+  assert.deepEqual(
+    ps.filter((p) => !p.assetClass).map((p) => p.contract),
+    [normal, mintable, decimal, wrongProgram],
+  )
+})
+
+test('Solana DAS honors explicit NFT standards and ignores burnt items and ordinary FungibleAsset entries', () => {
+  const item = { interface: 'FungibleAsset', id: 'P'.repeat(44), token_info: { balance: 1, decimals: 0 } }
+  assert.equal(heliusItem(item), undefined)
+  assert.equal(heliusItem({ ...item, interface: 'ProgrammableNFT', burnt: true }), undefined)
+  assert.equal(
+    heliusItem({ ...item, content: { metadata: { token_standard: 'NonFungibleEdition' } } })?.assetClass,
+    'nft',
+  )
+  assert.equal(
+    heliusItem({ ...item, interface: 'V1_NFT', compression: { compressed: true } })?.assetClass,
+    'nft',
+  )
+  const locked = { ...item, mint_extensions: { non_transferable: {} } }
+  assert.equal(heliusItem(locked), undefined)
+  assert.equal(heliusItem({ ...locked, content: { metadata: { soulbound: true } } })?.nonTransferable, true)
 })
 
 test('OpenSea fails over to Blockscout public while indexers fail over independently, including HTTP 200 provider errors', async (t) => {

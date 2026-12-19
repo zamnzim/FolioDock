@@ -271,6 +271,30 @@ try {
   await page.reload()
   await page.locator('.big-number').filter({ hasText: '$0.00' }).waitFor()
   assert.equal(await page.locator('.mover').count(), 0)
+  state.minimumUsd = 0
+  positions.push({
+    id: 'badge',
+    assetClass: 'nft',
+    nonTransferable: true,
+    contract: 'B'.repeat(44),
+    quantity: 1,
+    price: null,
+    symbol: 'Badge',
+    name: 'Membership pass',
+    chain: 'Solana',
+  })
+  await page.reload()
+  await page.locator('.mover h3').filter({ hasText: 'EDGE' }).waitFor()
+  await nav('Assets')
+  await page.locator('.asset-tabs').waitFor()
+  assert.equal(await text('Membership pass').count(), 0)
+  await page.getByRole('button', { name: /^NFTs/ }).click()
+  await text('Solana · Soulbound').waitFor()
+  await text('Membership pass').click()
+  await page
+    .locator('dialog')
+    .getByText(/Non-transferable · No market price/)
+    .waitFor()
   assert.deepEqual(errors, [])
   console.log('Browser checks passed on desktop and mobile.')
 } finally {

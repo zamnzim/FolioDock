@@ -984,7 +984,11 @@ function Content({ m }: { m: Modal }) {
           {a.assetClass === 'nft' && (
             <small>
               {a.collection || a.name} ·{' '}
-              {data.includeNfts ? 'Included when priced' : 'Excluded from portfolio totals'}
+              {a.entries.some((e) => e.p.nonTransferable)
+                ? 'Non-transferable · No market price'
+                : data.includeNfts
+                  ? 'Included when priced'
+                  : 'Excluded from portfolio totals'}
             </small>
           )}
           {a.priceSource && <small>Price from {a.priceSource}</small>}

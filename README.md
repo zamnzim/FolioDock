@@ -17,7 +17,7 @@ A self-hosted, read-only dashboard for your crypto and DeFi portfolio. Track tok
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.3.0`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.3.1`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
 | Network | Outbound HTTPS is needed for live balances and prices. You can explore the demo without API keys. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.3.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.3.0) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.3.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.3.0-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.3.1 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.3.1) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.3.1-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.3.1-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.3.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.3.1-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.3.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.3.1` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.3.0
+  ghcr.io/zamnzim/foliodock:0.3.1
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -214,7 +214,7 @@ EVM token and DeFi lookups can fall back from DeBank to Zerion and then to explo
 
 ### NFT coverage
 
-- **Solana** uses Helius when configured and [Magic Eden](https://docs.magiceden.io/) for public collection data and [floor prices](https://docs.magiceden.io/reference/get_collections-symbol-stats). A recognized NFT mint already present as a token counts once.
+- **Solana** uses Helius when configured and [Magic Eden](https://docs.magiceden.io/) for public collection data and [floor prices](https://docs.magiceden.io/reference/get_collections-symbol-stats). FolioDock also checks [mint accounts](https://solana.com/docs/rpc/http/getmultipleaccounts) for single-supply collectibles, [Metaplex editions](https://www.metaplex.com/docs/smart-contracts/token-metadata) and [non-transferable Token-2022](https://solana.com/docs/tokens/extensions/non-transferrable-tokens) badges. An NFT can appear without a collection listing or floor price. Each recognized mint appears once under **NFTs**. Soulbound items have no market price, so set **Minimum asset value (USD)** to `0` to see them.
 - **All EVM networks** checks Ethereum for NFTs by default. Configuring OpenSea, Zerion or Blockscout extends the scan to Base, Arbitrum, Optimism, Polygon, BNB Chain and Avalanche C-Chain, subject to provider support. Individual chain wallets query that network when supported.
 - Discovery is limited to 1,000 NFTs per provider and network, with floor requests for up to 24 collections per network per refresh. Provider coverage, spam filtering and missing metadata may affect results. Unpriced NFTs show a dash and contribute nothing to totals.
 

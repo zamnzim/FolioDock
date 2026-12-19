@@ -63,15 +63,16 @@ export async function request(url: string, options: RequestInit = {}) {
     throw new ProviderError('Could not read a response from the provider.')
   }
 }
-export async function post(url: string, data: unknown) {
+export async function post(url: string, data: unknown, signal?: AbortSignal) {
   return request(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
+    signal,
   })
 }
-export async function rpc(url: string, method: string, params: unknown) {
-  const data = await post(url, { jsonrpc: '2.0', id: 1, method, params })
+export async function rpc(url: string, method: string, params: unknown, signal?: AbortSignal) {
+  const data = await post(url, { jsonrpc: '2.0', id: 1, method, params }, signal)
   if (data.error || data.result == null)
     throw new ProviderError('RPC request failed. Check the address, key and network.')
   return data.result

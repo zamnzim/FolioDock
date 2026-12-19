@@ -1,18 +1,12 @@
-FolioDock 0.3.0 adds asset categories, portfolio filters and provider status.
+FolioDock 0.3.1 fixes Solana collectibles appearing in Tokens.
 
-### Portfolio updates
-
-- Open **Assets** for separate Tokens, Stocks and NFTs tabs. Wallet and exchange pages use the same categories.
-- In **Settings**, set **Minimum asset value (USD)** to `0.10` to hide smaller holdings and unpriced assets from totals, Assets and Biggest movers. Exactly $0.10 stays visible. The filter combines matching holdings across accounts. Debts, staking and DeFi remain visible.
-- Enable **Include NFT values in portfolio totals** to count available floor estimates and manual NFT prices. The default is off.
-- See pool and validator names on **Staking**, including Solana names from Stakewiz and Marinade. Add optional Ethereum validator indices to check withdrawal ownership.
-- Review errors in **API keys → API status** or choose **Test saved keys**. Added Blockscout, CryptoCompare, Beaconcha.in, OpenSea, Monerium and DefiLlama Pro. Free DefiLlama pricing remains automatic. When an alternative is available, failed lookups retry with another source.
-
-A positive minimum hides portfolio history that predates per-asset snapshots. Set it back to `0` to see those points again. Refresh your wallets after upgrading and check for overlap with manual entries. NFT coverage depends on provider and network.
+- Solana NFT discovery now checks mint metadata in addition to Helius and Magic Eden. It recognizes standalone NFTs, Metaplex editions and Token-2022 soulbound badges, including badges issued to multiple owners.
+- A recognized collectible appears once under **Assets → NFTs**. Missing collection IDs no longer block discovery. Soulbound badges have no market price.
+- Refresh your Solana wallet after upgrading. Set **Settings → Minimum asset value (USD)** to `0` to see unpriced items. No new API key is required.
 
 ### Upgrade
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.3.0`.
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.3.1`.
 
 ### Install on a server
 

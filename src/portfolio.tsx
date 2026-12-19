@@ -229,7 +229,8 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
               )}
               <b>{a.name}</b>
               <small>
-                {a.entries[0].p.chain} · {a.collection || a.symbol}
+                {a.entries[0].p.chain} ·{' '}
+                {a.entries.some((e) => e.p.nonTransferable) ? 'Soulbound' : a.collection || a.symbol}
               </small>
               <div className="row-between">
                 <span>{hidden ? '••••' : money(a.value)}</span>
