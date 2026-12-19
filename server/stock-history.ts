@@ -1,4 +1,11 @@
-import { day, priceKey, stockPriceSource, type Position, type Snapshot } from '../shared/model.ts'
+import {
+  day,
+  priceKey,
+  robinhoodPriceSource,
+  stockPriceSource,
+  type Position,
+  type Snapshot,
+} from '../shared/model.ts'
 import { stockMint } from './xstocks.ts'
 import { stocks } from './tokens.ts'
 import { cachedFeed, type MarketCache } from './market-cache.ts'
@@ -30,7 +37,11 @@ function localBaseline(ps: Position[], history: Snapshot[], cutoff: number) {
     for (const key of keys) {
       const price = point.prices[key]
       if (!Number.isFinite(price) || price <= 0) continue
-      closest = { price, at: point.at, source: 'Jupiter' }
+      closest = {
+        price,
+        at: point.at,
+        source: ps[0].priceSource === robinhoodPriceSource ? 'Robinhood' : 'Jupiter',
+      }
       distance = gap
       break
     }
@@ -118,8 +129,10 @@ async function underlying(
   cache: MarketCache,
   cutoff: number,
   now: number,
+  stock: Position,
 ): Promise<Baseline | undefined> {
-  const market = listing(mint)
+  const robinhood = stock.priceSource === robinhoodPriceSource
+  const market = robinhood ? [stock.symbol.replaceAll('.', '-'), 'USD'] : listing(mint)
   if (!market) return
   const [ticker, currency] = market
   const bar = previousBar(await series(cache, ticker, currency), cutoff, now)
@@ -127,11 +140,15 @@ async function underlying(
   const fx =
     currency === 'USD' ? 1 : previousBar(await series(cache, currency + 'USD=X', 'USD'), cutoff, now)?.price
   if (!fx) return
-  return { price: bar.price * fx, at: bar.at, source: 'Yahoo Finance' }
+  return {
+    price: bar.price * fx * (robinhood ? stock.stockMultiplier! : 1),
+    at: bar.at,
+    source: 'Yahoo Finance',
+  }
 }
 
 // Only the comparison leg may use an underlying equity/ETF chart. The
-// current price always comes from Jupiter, even with no usable baseline.
+// current quote stays with its issuer-specific reference provider.
 export async function stockChanges(
   ps: Position[],
   history: Snapshot[],
@@ -141,7 +158,7 @@ export async function stockChanges(
   const groups = new Map<string, Position[]>()
   for (const p of ps) {
     if (
-      p.priceSource !== stockPriceSource ||
+      (p.priceSource !== stockPriceSource && p.priceSource !== robinhoodPriceSource) ||
       p.manual ||
       p.pool ||
       p.aggregate ||
@@ -149,7 +166,10 @@ export async function stockChanges(
       p.rawQuantity != null
     )
       continue
-    const mint = stockMint(p)
+    const mint =
+      p.priceSource === robinhoodPriceSource && p.contract && p.stockMultiplier
+        ? 'robinhood:' + p.contract
+        : stockMint(p)
     if (!mint) continue
     delete p.change
     delete p.stockBaseline
@@ -163,7 +183,8 @@ export async function stockChanges(
     await Promise.all(
       entries.slice(i, i + 4).map(async ([mint, positions]) => {
         const baseline =
-          localBaseline(positions, history, cutoff) ?? (await underlying(mint, cache, cutoff, now))
+          localBaseline(positions, history, cutoff) ??
+          (await underlying(mint, cache, cutoff, now, positions[0]))
         if (!baseline) return
         for (const p of positions) {
           const change = (p.price! / baseline.price - 1) * 100

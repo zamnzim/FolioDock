@@ -1,9 +1,7 @@
 import type { MarketCache } from './markets.ts'
-import { ticker } from './ticker.ts'
-import { livePrices } from './live.ts'
-import { testKeys } from './checks.ts'
+import { portfolio } from './portfolio.ts'
 import { tokenImage } from './tokens.ts'
-import Fastify from 'fastify'
+import Fastify, { type FastifyRequest } from 'fastify'
 import cookie from '@fastify/cookie'
 import rateLimit from '@fastify/rate-limit'
 import serve from '@fastify/static'
@@ -12,10 +10,18 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
 import { InputError, normalizeAddress } from './addresses.ts'
-import { bitcoinTypes, nativeNetworks, network, providers, type Account } from '../shared/model.ts'
+import {
+  bitcoinTypes,
+  evmNetworks,
+  nativeNetworks,
+  network,
+  providers,
+  type Account,
+} from '../shared/model.ts'
 import { coinbaseJWT } from './providers.ts'
-import { openStore, refresh, record, portfolioView, type State } from './store.ts'
+import { openStore, record, type State } from './store.ts'
 
+class MissingPortfolio extends InputError {}
 const id = z.string().uuid()
 const name = z.string().trim().min(1).max(60)
 const validatorIds = z
@@ -70,7 +76,9 @@ function checkWallet(input: z.infer<typeof wallet>, state: State) {
   input.address = normalizeAddress(n.id, address, input.bitcoinType)
   for (const a of state.accounts) {
     if (a.exchange) continue
-    const overlap = n.evm && network(a.network)?.evm && (a.network === 'evm' || n.id === 'evm')
+    const overlap =
+      (a.network === 'evm' && evmNetworks.includes(n)) ||
+      (n.id === 'evm' && evmNetworks.some((c) => c.id === a.network))
     if (
       (a.network === n.id || overlap) &&
       (n.evm ? a.address?.toLowerCase() === address.toLowerCase() : a.address === input.address)
@@ -78,48 +86,39 @@ function checkWallet(input: z.infer<typeof wallet>, state: State) {
       throw new InputError('This address is already included on this network.')
   }
   return (
-    !!input.manualOnly || (!n.chain && !nativeNetworks.includes(n.id) && !['evm', 'solana'].includes(n.id))
+    !!input.manualOnly ||
+    (n.evm && n.id !== 'evm' && !evmNetworks.includes(n) && !state.keys.Zerion && !state.keys.Etherscan) ||
+    (!n.chain && !nativeNetworks.includes(n.id) && !['evm', 'solana'].includes(n.id))
   )
 }
 
 export async function makeApp(dir: string, password?: string) {
   const app = Fastify({ logger: false, bodyLimit: 16384 })
   const store = openStore(dir, password)
-  const sessions = new Map<string, number>()
+  const sessions = new Map<string, { expiry: number; portfolioId: string }>()
   const ttl = 12 * 3600
-  let busy = false
-  let lastAttempt = Date.now()
   const feeds: MarketCache = new Map()
-  const live = livePrices(feeds)
-  const latest = () => live.read(store.read())
-  const stream = ticker(() => latest().accounts)
-  app.addHook('preClose', async () => stream.close())
-  const view = () => ({ ...portfolioView(latest()), busy })
-  function edit(action: (s: State) => void) {
-    if (busy) throw new InputError('A sync is in progress. Try again shortly.')
-    const s = structuredClone(latest())
-    action(s)
-    store.save(s)
+  const runtimes = new Map(store.list().map(({ id }) => [id, portfolio(store, id, feeds)]))
+  const session = (req: FastifyRequest) => sessions.get(req.cookies.fd ?? '')
+  function current(req: FastifyRequest) {
+    const selected =
+      req.headers['x-foliodock-portfolio'] ??
+      (req.query as { portfolio?: unknown })?.portfolio ??
+      session(req)?.portfolioId
+    const target = typeof selected === 'string' && runtimes.get(selected)
+    if (!target) throw new MissingPortfolio('Portfolio unavailable. Reload to select another portfolio.')
+    return target
   }
-  async function sync(only?: string) {
-    if (busy) return
-    busy = true
-    try {
-      const next = structuredClone(latest())
-      await refresh(next, only, feeds)
-      store.save(next)
-      if (!only) lastAttempt = Date.now()
-    } finally {
-      busy = false
-    }
+  function select(req: FastifyRequest, id: string) {
+    session(req)!.portfolioId = id
+    return runtimes.get(id)!.view()
   }
-  function startSync(only?: string) {
-    void sync(only).catch(() => console.error('Refresh failed. Check disk space and volume permissions.'))
-  }
+  app.addHook('preClose', async () => {
+    for (const p of runtimes.values()) p.stream.close()
+  })
   const timer = setInterval(() => {
-    const { interval, accounts } = store.read()
-    if (interval && accounts.length && Date.now() - lastAttempt >= interval * 60000) startSync()
-    for (const [sid, expiry] of sessions) if (expiry <= Date.now()) sessions.delete(sid)
+    for (const p of runtimes.values()) p.autoSync()
+    for (const [sid, s] of sessions) if (s.expiry <= Date.now()) sessions.delete(sid)
   }, 30000)
   timer.unref()
   app.addHook('onClose', async () => clearInterval(timer))
@@ -139,6 +138,7 @@ export async function makeApp(dir: string, password?: string) {
       return reply.code(403).send({ error: 'Use the FolioDock app.' })
   })
   app.setErrorHandler((e, _req, reply) => {
+    if (e instanceof MissingPortfolio) return reply.code(409).send({ error: e.message })
     if (e instanceof InputError) return reply.code(400).send({ error: e.message })
     if (e instanceof z.ZodError)
       return reply
@@ -153,7 +153,8 @@ export async function makeApp(dir: string, password?: string) {
     const { password } = z.object({ password: z.string().max(512) }).parse(req.body)
     if (!store.verify(password)) return reply.code(401).send({ error: 'Incorrect password.' })
     const sid = randomBytes(32).toString('hex')
-    sessions.set(sid, Date.now() + ttl * 1000)
+    const portfolioId = store.activate(store.active())
+    sessions.set(sid, { expiry: Date.now() + ttl * 1000, portfolioId })
     reply.setCookie('fd', sid, {
       path: '/',
       httpOnly: true,
@@ -161,13 +162,15 @@ export async function makeApp(dir: string, password?: string) {
       secure: process.env.SECURE_COOKIE === 'true' || req.protocol === 'https',
       maxAge: ttl,
     })
-    return view()
+    return runtimes.get(portfolioId)!.view()
   })
   await app.register(
     async (api) => {
       api.addHook('preHandler', async (req, reply) => {
-        if ((sessions.get(req.cookies.fd ?? '') ?? 0) <= Date.now())
-          return reply.code(401).send({ error: 'Unlock your portfolio to continue.' })
+        if ((session(req)?.expiry ?? 0) <= Date.now())
+          return reply
+            .code(401)
+            .send({ error: 'Unlock your portfolio to continue.', demoAvailable: !store.configured() })
       })
       api.post('/logout', async (req, reply) => {
         sessions.delete(req.cookies.fd!)
@@ -176,14 +179,9 @@ export async function makeApp(dir: string, password?: string) {
       })
       api.get<{ Params: { source: string; id: string } }>('/icons/:source/:id', async (req, reply) => {
         const key = req.params.source + '/' + req.params.id
-        const owned = store
-          .read()
-          .accounts.flatMap((a) => a.positions)
-          .find((p) => p.logo === key)
-        if (
-          !owned ||
-          (req.params.source === 'nft' && (!store.read().showNftArtwork || owned.assetClass !== 'nft'))
-        )
+        const state = current(req).read()
+        const owned = state.accounts.flatMap((a) => a.positions).find((p) => p.logo === key)
+        if (!owned || (req.params.source === 'nft' && (!state.showNftArtwork || owned.assetClass !== 'nft')))
           return reply.code(404).send()
         const image = await tokenImage(key, owned.artUrl, owned.artMetadata).catch(() => null)
         if (!image) return reply.code(404).send()
@@ -195,8 +193,37 @@ export async function makeApp(dir: string, password?: string) {
           .type(image.type)
           .send(image.bytes)
       })
-      api.get('/state', async () => view())
+      api.get('/state', async (req) => current(req).view())
+      api.post('/portfolios', async (req) => {
+        const input = z.object({ name }).parse(req.body)
+        const id = store.create(input.name)
+        runtimes.set(id, portfolio(store, id, feeds))
+        return select(req, id)
+      })
+      api.post('/portfolios/switch', async (req) => {
+        const input = z.object({ id }).parse(req.body)
+        return select(req, store.activate(input.id))
+      })
+      api.post('/portfolios/rename', async (req) => {
+        const input = z.object({ id, name }).parse(req.body)
+        const target = current(req)
+        if (target.id !== input.id) throw new InputError('Select this portfolio before renaming it.')
+        store.rename(target.id, input.name)
+        return target.view()
+      })
+      api.post('/portfolios/remove', async (req) => {
+        const input = z.object({ id, name }).parse(req.body)
+        const target = current(req)
+        if (target.id !== input.id) throw new InputError('Select this portfolio before removing it.')
+        if (target.isBusy()) throw new InputError('Wait for the current sync to finish.')
+        const next = store.remove(target.id, input.name)
+        runtimes.delete(target.id)
+        target.stream.close()
+        for (const s of sessions.values()) if (s.portfolioId === target.id) s.portfolioId = next
+        return select(req, next)
+      })
       api.get('/stream', { config: { rateLimit: { max: 30, timeWindow: 60000 } } }, async (req, reply) => {
+        const { stream } = current(req)
         const sid = req.cookies.fd!
         reply.hijack()
         const response = reply.raw
@@ -208,18 +235,18 @@ export async function makeApp(dir: string, password?: string) {
         })
         response.write('retry: 5000\n\n')
         const unsubscribe = stream.subscribe((frame) => {
-          if (!frame || (sessions.get(sid) ?? 0) <= Date.now()) {
+          if (!frame || (sessions.get(sid)?.expiry ?? 0) <= Date.now()) {
             unsubscribe()
             response.end()
           } else if (!response.writableNeedDrain) response.write('data: ' + JSON.stringify(frame) + '\n\n')
         })
         response.once('close', unsubscribe)
       })
-      api.post('/prices', { config: { rateLimit: { max: 60, timeWindow: 60000 } } }, async () => {
-        if (!busy) await live.refresh(store.read())
-        return view()
-      })
+      api.post('/prices', { config: { rateLimit: { max: 60, timeWindow: 60000 } } }, async (req) =>
+        current(req).quotes(),
+      )
       api.post('/sync', { config: { rateLimit: { max: 10, timeWindow: 60000 } } }, async (req) => {
+        const { view, startSync } = current(req)
         const input = z.object({ id: id.optional() }).parse(req.body)
         startSync(input.id)
         return view()
@@ -236,6 +263,7 @@ export async function makeApp(dir: string, password?: string) {
               .refine((v) => [0, 5, 15, 30, 60, 240].includes(v)),
           })
           .parse(req.body)
+        const { edit, view } = current(req)
         edit((s) => {
           s.interval = interval
           if (includeNfts != null) s.includeNfts = includeNfts
@@ -255,31 +283,24 @@ export async function makeApp(dir: string, password?: string) {
         }
         if (provider === 'Kraken' && (!secret || !/^[A-Za-z0-9+/]+={0,2}$/.test(secret)))
           throw new InputError('Enter the Kraken API secret in base64 format.')
+        const { edit, view, startSync, read } = current(req)
         edit((s) => {
           if (s.health) delete s.health[provider]
           s.keys[provider] = { key: k, secret }
         })
-        const accounts = store.read().accounts
+        const accounts = read().accounts
         const isExchange = provider === 'Kraken' || provider === 'Coinbase'
         const connected = accounts.find((a) => a.exchange === provider)
         if (connected) startSync(connected.id)
         else if (!isExchange && accounts.some((a) => !a.manualOnly)) startSync()
         return view()
       })
-      api.post('/keys/check', { config: { rateLimit: { max: 3, timeWindow: 60000 } } }, async () => {
-        if (busy) throw new InputError('Wait for the current sync to finish.')
-        busy = true
-        const next = structuredClone(latest())
-        void testKeys(next)
-          .then(() => store.save(next))
-          .catch(() => console.error('Unable to save API status.'))
-          .finally(() => {
-            busy = false
-          })
-        return view()
-      })
+      api.post('/keys/check', { config: { rateLimit: { max: 3, timeWindow: 60000 } } }, async (req) =>
+        current(req).checkKeys(),
+      )
       api.post('/keys/remove', async (req) => {
         const { provider } = z.object({ provider: z.enum(providers) }).parse(req.body)
+        const { edit, view } = current(req)
         edit((s) => {
           delete s.keys[provider]
           if (s.health) delete s.health[provider]
@@ -291,6 +312,7 @@ export async function makeApp(dir: string, password?: string) {
       api.post('/wallets', async (req) => {
         const input = wallet.parse(req.body)
         const uuid = randomUUID()
+        const { edit, view, startSync } = current(req)
         edit((s) => {
           const manualOnly = checkWallet(input, s)
           s.accounts.push({ ...input, id: uuid, manualOnly, positions: [], warnings: [] })
@@ -301,6 +323,7 @@ export async function makeApp(dir: string, password?: string) {
       api.post('/exchanges', async (req) => {
         const input = exchange.parse(req.body)
         const uuid = randomUUID()
+        const { edit, view, startSync } = current(req)
         edit((s) => {
           if (!s.keys[input.exchange]) throw new InputError('Save a read-only key first.')
           if (s.accounts.some((a) => a.exchange === input.exchange))
@@ -317,17 +340,19 @@ export async function makeApp(dir: string, password?: string) {
       }
       api.post('/accounts/rename', async (req) => {
         const input = z.object({ id, name, validatorIds }).parse(req.body)
+        const { edit, view, startSync, read } = current(req)
         edit((s) => {
           const a = find(s, input.id)
           a.name = input.name
           if (input.validatorIds) a.validatorIds = input.validatorIds
         })
-        if (input.validatorIds && !store.read().accounts.find((a) => a.id === input.id)?.manualOnly)
+        if (input.validatorIds && !read().accounts.find((a) => a.id === input.id)?.manualOnly)
           startSync(input.id)
         return view()
       })
       api.post('/accounts/remove', async (req) => {
         const { id: uuid } = z.object({ id }).parse(req.body)
+        const { edit, view } = current(req)
         edit((s) => {
           s.accounts = s.accounts.filter((a) => a.id !== uuid)
           for (const p of s.history) {
@@ -345,6 +370,7 @@ export async function makeApp(dir: string, password?: string) {
         const { account, ...p } = manual.parse(req.body)
         if (p.assetClass === 'nft' && (!Number.isSafeInteger(p.quantity) || p.quantity < 1 || p.protocol))
           throw new InputError('Enter a positive whole number of NFTs.')
+        const { edit, view } = current(req)
         edit((s) => {
           const a = find(s, account)
           if (p.id && !a.positions.some((x) => x.manual && x.id === p.id))
@@ -364,6 +390,7 @@ export async function makeApp(dir: string, password?: string) {
       })
       api.post('/positions/remove', async (req) => {
         const input = z.object({ account: id, id }).parse(req.body)
+        const { edit, view } = current(req)
         edit((s) => {
           const a = find(s, input.account)
           a.positions = a.positions.filter((p) => !p.manual || p.id !== input.id)

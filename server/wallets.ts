@@ -8,7 +8,7 @@ import { combinePools, depositDetails, pair, poolValue, type Leg } from './pools
 import { contracts, mints, stocks, stockLogo } from './tokens.ts'
 import {
   network,
-  networks,
+  evmNetworks,
   publicEvm,
   stripAddress,
   type Account,
@@ -18,7 +18,9 @@ import {
 import { coin, num, firstAvailable, ProviderError, request, rpc, type Keys } from './providers.ts'
 
 import { normalizeAddress } from './addresses.ts'
-import { blockscout } from '../shared/evm.ts'
+import { discoverTokens } from './evm-discovery.ts'
+import type { MarketCache } from './market-cache.ts'
+import { blockscout, scoutChains } from '../shared/evm.ts'
 import { nativeBalance } from './explorers.ts'
 export { nativeBalance }
 const enc = encodeURIComponent
@@ -108,12 +110,18 @@ async function evmCoin(n: Network, address: string, keys: Keys, warnings: string
   }
   if (raw === undefined) {
     const readers = (publicEvm[n.chain] ?? []).map((host) => async () => {
-      const result = await rpc('https://' + host, 'eth_getBalance', [address, 'latest'])
+      const result = await rpc(
+        'https://' + host,
+        'eth_getBalance',
+        [address, 'latest'],
+        AbortSignal.timeout(4500),
+      )
       if (typeof result !== 'string' || !/^0x[0-9a-f]+$/i.test(result))
         throw new ProviderError('Invalid RPC balance.')
       return num(result)
     })
-    if (keys.Blockscout) readers.push(() => scout(n.chain!, enc(address), keys, (d) => num(d.coin_balance)))
+    if (keys.Blockscout && scoutChains.has(n.chain))
+      readers.push(() => scout(n.chain!, enc(address), keys, (d) => num(d.coin_balance)))
     const explorer = !keys.Blockscout && blockscout[n.chain]
     if (explorer)
       readers.push(async () => {
@@ -122,7 +130,9 @@ async function evmCoin(n: Network, address: string, keys: Keys, warnings: string
       })
     raw = await firstAvailable(n.name, readers)
   }
-  return coin(n.symbol, raw / 1e18, n.name)
+  const balance = coin(n.symbol, raw / 1e18, n.name)
+  if (n.chain === 1514) balance.coinId = 'story-2'
+  return balance
 }
 
 // Blockscout reports contract-specific quotes. Never assign a price or identity
@@ -158,7 +168,7 @@ async function explorerTokens(n: Network, address: string, keys: Keys): Promise<
     )
       continue
     const quantity = Number(row.value) / 10 ** decimals
-    if (!(quantity > 0) || !Number.isFinite(quantity * price)) continue
+    if (!(quantity > 0) || !Number.isFinite(quantity)) continue
     const symbol = String(token.symbol || stripAddress(contract)).slice(0, 32)
     const candidate: Position = {
       id: n.id + '-erc20-' + contract,
@@ -168,11 +178,12 @@ async function explorerTokens(n: Network, address: string, keys: Keys): Promise<
       tokenDecimals: decimals,
       contract,
       quantity,
-      price: price > 0 ? price : null,
+      price: Number.isFinite(price) && price > 0 ? price : null,
     }
     classify(candidate)
     // A known issuer can quote an xStock even when the explorer has no price.
     if (
+      n.chain === 4663 ||
       candidate.price != null ||
       candidate.assetClass === 'stock' ||
       contracts[n.chain!]?.some(([id]) => id === contract)
@@ -182,82 +193,133 @@ async function explorerTokens(n: Network, address: string, keys: Keys): Promise<
   return [...tokens.values()]
 }
 
+// Limit concurrent requests across chains, and keep the resulting order
+// stable even if slow networks finish last.
+async function workers<T, R>(list: T[], fn: (item: T) => Promise<R>) {
+  const results: R[] = []
+  let next = 0
+  await Promise.all(
+    Array.from({ length: Math.min(8, list.length) }, async () => {
+      while (next < list.length) {
+        const i = next++
+        results[i] = await fn(list[i])
+      }
+    }),
+  )
+  return results
+}
+
 export async function evm(
   n: Network,
   address: string,
   keys: Keys,
   warnings: string[],
   previous: Position[] = [],
+  cache: MarketCache = new Map(),
 ) {
-  let failedIndex = false
-  if (n.id === 'evm' && keys.DeBank)
+  const all = n.id === 'evm'
+  let indexed: Position[] | undefined
+  if (all && keys.DeBank)
     try {
-      return await checked('DeBank', () => debank(address, keys.DeBank!.key))
+      indexed = await checked('DeBank', () => debank(address, keys.DeBank!.key))
     } catch {
       warnings.push('DeBank failed. Trying ' + (keys.Zerion ? 'Zerion.' : 'public explorers.'))
-      failedIndex = true
     }
-  if (keys.Zerion)
+  if (!indexed && keys.Zerion)
     try {
-      return await checked('Zerion', () => zerion(n, address, keys.Zerion!.key))
+      indexed = await checked('Zerion', () => zerion(n, address, keys.Zerion!.key))
     } catch {
       warnings.push('Zerion failed. Trying chain explorers and RPCs.')
-      failedIndex = true
     }
-  const chains =
-    n.id === 'evm'
-      ? [1, 8453, 42161, 10, 137, 56, 43114].map((chain) => networks.find((x) => x.chain === chain)!)
-      : [n]
-  const positions: Position[] = failedIndex
-    ? previous.filter((p) => !p.manual && p.protocol && p.protocol !== 'Beaconcha.in')
-    : []
-  if (positions.length) warnings.push('Showing previous protocol positions until the indexer recovers.')
-  // Collect independently so a temporary network outage does not erase balances.
-  const results = await Promise.allSettled(
-    chains.map(async (c, i) => {
-      if (keys.Etherscan && i) await new Promise((r) => setTimeout(r, 400 * i))
-      return evmCoin(c, address, keys, warnings)
-    }),
-  )
-  if (results.every((r) => r.status === 'rejected'))
-    throw new ProviderError('Cannot load native balances. Check the network or add a provider key.')
-  results.forEach((result, i) => {
-    if (result.status === 'fulfilled') positions.push(result.value)
-    else {
-      const old = previous.filter(
-        (p) => !p.manual && !p.protocol && !p.contract && chainId(p.chain) === chains[i].chain,
-      )
-      positions.push(...old)
-      warnings.push(
-        chains[i].name + ' could not be loaded.' + (old.length ? ' Showing previous balances.' : ''),
-      )
+  if (indexed?.length && !all && n.chain !== 4663) return indexed
+  const stale =
+    !indexed && (keys.Zerion || (all && keys.DeBank))
+      ? previous.filter((p) => !p.manual && p.protocol && p.protocol !== 'Beaconcha.in')
+      : []
+  if (stale.length) warnings.push('Showing previous protocol positions until the indexer recovers.')
+  const chains = all ? evmNetworks : [n]
+  const positions = [...(indexed ?? stale)]
+  // An indexer can succeed without supporting every requested chain.
+  // Merge on numeric network + contract, never on a token's symbol.
+  const onChain = (p: Position, c: Network) =>
+    !p.manual && !p.protocol && p.assetClass !== 'nft' && chainId(p.chain) === c.chain
+  const native = (p: Position, c: Network) =>
+    onChain(p, c) &&
+    (!p.contract || /^0x(0{40}|e{40})$/i.test(p.contract)) &&
+    (p.symbol.toUpperCase() === c.symbol.toUpperCase() ||
+      (c.chain === 1514 && p.symbol.toUpperCase() === 'IP') ||
+      (c.chain === 137 && p.symbol.toUpperCase() === 'MATIC'))
+  const unresolved = chains.filter((c) => !positions.some((p) => native(p, c)))
+  let loaded = 0
+  const results = await workers(unresolved, async (c) => {
+    // Use the chain's RPC first in a broad scan. A single Etherscan plan
+    // may not serve every chain and cannot handle a burst of 48 calls.
+    const direct = all ? { ...keys, Etherscan: undefined } : keys
+    try {
+      const balance = await evmCoin(c, address, direct, warnings).catch((e) => {
+        if (all && keys.Etherscan) return evmCoin(c, address, keys, warnings)
+        throw e
+      })
+      loaded++
+      return [balance]
+    } catch {
+      const old = previous.filter((p) => native(p, c))
+      warnings.push(c.name + ' could not be loaded.' + (old.length ? ' Showing previous balances.' : ''))
+      return old
     }
   })
-  const tokenChains = chains.filter(
-    (c) =>
-      c.chain &&
-      (keys.Blockscout || contracts[c.chain] || ((n.id !== 'evm' || failedIndex) && blockscout[c.chain])),
-  )
-  await Promise.all(
-    tokenChains.map(async (c) => {
-      const saved = previous.filter(
-        (p) =>
-          !p.manual && !p.protocol && p.assetClass !== 'nft' && p.contract && chainId(p.chain) === c.chain,
+  positions.push(...results.flat())
+
+  const tokens = await workers(chains, async (c) => {
+    const chain = c.chain!
+    const saved = previous.filter((p) => p.contract && onChain(p, c))
+    const held = positions.filter((p) => onChain(p, c))
+    const active = held.some((p) => p.quantity !== 0) || saved.length > 0
+    const existing = new Set(held.map((p) => p.contract?.toLowerCase()).filter(Boolean))
+    const missing = (p: Position) => !existing.has(p.contract?.toLowerCase())
+    let discovered: Position[] = []
+    const pro = !!keys.Blockscout && scoutChains.has(chain)
+    if ((pro && (!indexed || !existing.size)) || (blockscout[chain] && (!all || chain === 1) && !indexed)) {
+      const list = await explorerTokens(c, address, keys).catch(() => null)
+      if (
+        list &&
+        (!all || list.length) &&
+        chain !== 4663 &&
+        saved.every((p) => list.some((t) => t.contract?.toLowerCase() === p.contract!.toLowerCase()))
       )
-      const readers: (() => Promise<Position[]>)[] = []
-      if (keys.Blockscout || blockscout[c.chain!]) readers.push(() => explorerTokens(c, address, keys))
-      if (contracts[c.chain!] || saved.length) readers.push(() => rpcTokens(c, address, saved, warnings))
-      const tokens = await firstAvailable('Tokens', readers).catch(() => {
-        warnings.push(
-          c.name +
-            ' token explorer unavailable. ' +
-            (saved.length ? 'Showing previous token balances.' : 'Only the native balance was checked.'),
-        )
-        return saved
-      })
-      positions.push(...tokens)
-    }),
-  )
+        return list.filter(missing)
+      if (list) discovered = list.filter(missing)
+    }
+    // Robinhood stock tokens can be held without gas or indexer coverage.
+    // Other networks use the directory in addition to the small built-in
+    // set of widely used contracts and any previously discovered balances.
+    const extra =
+      all || chain === 4663 || !contracts[chain]
+        ? await discoverTokens(c, address, keys, cache, active, warnings)
+        : []
+    const previousContracts = new Set(saved.map((p) => p.contract!.toLowerCase()))
+    const candidates = [
+      ...saved.filter(missing),
+      ...extra.filter((p) => missing(p) && !previousContracts.has(p.contract!)),
+    ]
+    if (!contracts[chain] && !candidates.length) return discovered
+    const checkedTokens = await rpcTokens(c, address, candidates, warnings).catch(() => {
+      warnings.push(
+        c.name + ' contract checks unavailable.' + (saved.length ? ' Showing previous token balances.' : ''),
+      )
+      return saved
+    })
+    const combined = new Map<string, Position>()
+    for (const p of [...discovered, ...checkedTokens]) {
+      if (!p.contract || !missing(p) || p.quantity <= 0) continue
+      const key = p.contract.toLowerCase()
+      if (!combined.has(key)) combined.set(key, p)
+    }
+    return [...combined.values()]
+  })
+  positions.push(...tokens.flat())
+  if (!loaded && !indexed && !positions.some((p) => !p.protocol && p.contract))
+    throw new ProviderError('Cannot load balances. Check the network or add a provider key.')
   return positions
 }
 
@@ -453,9 +515,9 @@ async function solana(address: string, keys: Keys, warnings: string[], previous:
   return positions
 }
 
-export async function wallet(a: Account, keys: Keys, warnings: string[]) {
+export async function wallet(a: Account, keys: Keys, warnings: string[], cache?: MarketCache) {
   const n = network(a.network)!
-  if (n.evm) return evm(n, a.address!, keys, warnings, a.positions)
+  if (n.evm) return evm(n, a.address!, keys, warnings, a.positions, cache)
   if (n.id === 'solana') return solana(a.address!, keys, warnings, a.positions ?? [])
   // Older workspaces can contain unnormalized stake hashes or NEAR public keys.
   const address = ['cardano', 'injective', 'near'].includes(n.id)

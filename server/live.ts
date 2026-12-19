@@ -28,7 +28,13 @@ export function livePrices(feeds: MarketCache) {
           p.rawQuantity == null &&
           (p.assetClass === 'nft'
             ? !!p.floor
-            : !!(p.coinId || p.contract || p.chain === 'Coinbase' || p.chain === 'Kraken')),
+            : !!(
+                p.coinId ||
+                p.contract ||
+                p.chain === 'GoChain' ||
+                p.chain === 'Coinbase' ||
+                p.chain === 'Kraken'
+              )),
       )
     const quotes: Position[] = targets.map((p) => ({
       ...p,
@@ -46,6 +52,8 @@ export function livePrices(feeds: MarketCache) {
     for (const [i, quote] of quotes.entries()) {
       const item = targets[i]
       if (quote.price == null || !Number.isFinite(quote.price)) {
+        if (item.logo?.startsWith('robinhood/') && isStockReference(item))
+          item.priceSource = 'Previous ' + item.priceSource!.replace(/^Previous /, '')
         if (stockMint(item) && item.assetClass !== 'nft') {
           clearSwapQuote(item)
           if (isStockReference(item)) item.priceSource = 'Previous ' + stockPriceSource
@@ -54,6 +62,11 @@ export function livePrices(feeds: MarketCache) {
       }
       const before = yesterday?.prices[priceKey(quote)]
       if (isStockReference(quote)) {
+        item.assetClass = quote.assetClass
+        item.name = quote.name
+        item.symbol = quote.symbol
+        item.logo = quote.logo
+        item.stockMultiplier = quote.stockMultiplier
         item.stockBaseline = quote.stockBaseline
         item.change = quote.change
       } else if (quote.change != null) item.change = quote.change

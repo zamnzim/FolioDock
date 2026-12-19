@@ -3,11 +3,12 @@ import {
   type Network,
   type Account,
   network,
-  networks,
+  evmNetworks,
   stripAddress,
 } from '../shared/model.ts'
+import { chainId } from './xstocks.ts'
 import { rpcNfts } from './evm-balances.ts'
-import { blockscout } from '../shared/evm.ts'
+import { blockscout, scoutChains } from '../shared/evm.ts'
 import { request, num, type Keys, firstAvailable, ProviderError } from './providers.ts'
 import { checked } from './health.ts'
 import { scout, scoutHoldings } from './scout.ts'
@@ -350,10 +351,15 @@ export async function nftPositions(a: Account, keys: Keys, base: Position[], war
   if (!n.evm) return []
   const chains =
     n.id === 'evm'
-      ? (keys.OpenSea || keys.Blockscout || keys.Zerion || previous.some((p) => p.chain !== 'Ethereum')
-          ? [1, 8453, 42161, 10, 137, 56, 43114]
-          : [1]
-        ).map((id) => networks.find((c) => c.chain === id)!)
+      ? evmNetworks.filter(
+          (c) =>
+            c.chain === 1 ||
+            previous.some((p) => p.chain === c.name) ||
+            (keys.OpenSea && seaChains[c.chain!]) ||
+            (keys.Blockscout && scoutChains.has(c.chain!)) ||
+            (keys.Zerion &&
+              (seaChains[c.chain!] || base.some((p) => chainId(p.chain) === c.chain && p.quantity))),
+        )
       : [n]
   const output = new Map<string, Position>()
   for (let i = 0; i < chains.length; i += 3)
@@ -364,7 +370,11 @@ export async function nftPositions(a: Account, keys: Keys, base: Position[], war
           readers.push(() => checked('OpenSea', () => seaItems(chain, address, keys.OpenSea!.key)))
         if (keys.Zerion)
           readers.push(() => checked('Zerion', () => indexedItems(chain, address, keys.Zerion!.key)))
-        if (keys.Blockscout || blockscout[chain.chain!]) readers.push(() => scoutItems(chain, address, keys))
+        if ((keys.Blockscout && scoutChains.has(chain.chain!)) || blockscout[chain.chain!]) {
+          const reader = () => scoutItems(chain, address, keys)
+          if (chain.chain === 4663) readers.unshift(reader)
+          else readers.push(reader)
+        }
         const saved = previous.filter((p) => p.chain === chain.name)
         if (!readers.length && !saved.length) return
         const list = await firstAvailable('NFTs', readers).catch(async () => {

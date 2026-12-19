@@ -29,6 +29,22 @@ async function readBatch(chain: number, calls: Call[]) {
   return results
 }
 
+// If a network cannot execute Multicall, check the issuer's list in
+// ordinary ten-call RPC batches. Stop if a whole batch fails.
+export async function directBalances(chain: number, owner: string, contracts: string[]) {
+  const data = '0x70a08231' + owner.slice(2).padStart(64, '0')
+  const found: string[] = []
+  for (let i = 0; i < contracts.length; i += 10) {
+    const batch = contracts.slice(i, i + 10)
+    const values = await readBatch(
+      chain,
+      batch.map((to) => ({ to, data })),
+    )
+    for (const [index, value] of values.entries()) if (value && BigInt(value) > 0n) found.push(batch[index])
+  }
+  return found
+}
+
 export async function rpcTokens(n: Network, address: string, previous: Position[], warnings: string[]) {
   const chain = n.chain!
   const list = new Map<string, Position>()
@@ -50,7 +66,7 @@ export async function rpcTokens(n: Network, address: string, previous: Position[
     }
   if (!list.size) throw new ProviderError('No known tokens.')
   const inputs: Call[] = []
-  const all = [...list.values()]
+  const all = [...list.values()].sort((a, b) => Number(!!b.quantity) - Number(!!a.quantity))
   const queries = all.slice(0, 100).map((p) => {
     const balance =
       inputs.push({ to: p.contract!, data: '0x70a08231' + address.slice(2).padStart(64, '0') }) - 1
@@ -58,12 +74,14 @@ export async function rpcTokens(n: Network, address: string, previous: Position[
     return { p, balance, decimals }
   })
   const result = await readBatch(chain, inputs)
-  const tokens = all.slice(100)
-  let missing = tokens.length > 0
+  const tokens = all.slice(100).filter((p) => p.quantity)
+  let missing = all.length > 100
   for (const { p, balance, decimals } of queries) {
     const raw = result[balance]
     const scale = p.tokenDecimals ?? Number(result[decimals])
     if (raw && BigInt(raw) === 0n) continue
+    // Optional directory entries may refer to undeployed or deprecated contracts.
+    if (!raw && !p.quantity && p.coinId && p.tokenDecimals == null) continue
     if (!raw || !Number.isInteger(scale) || scale < 0 || scale > 36) {
       missing = true
       if (p.quantity) tokens.push(p)

@@ -2481,3 +2481,164 @@ code {
     flex-wrap: wrap;
   }
 }
+
+/* Portfolio switcher and post-setup sign in */
+.workspace,
+.who,
+.portfolio-select,
+.portfolio-select > span:nth-child(2) {
+  min-width: 0;
+}
+.who b,
+.who small,
+.mobile-portfolio b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.portfolio-avatar {
+  font-size: 13px;
+  letter-spacing: -0.3px;
+  font-weight: 620;
+}
+.portfolio-avatar.tone-1 {
+  color: #baa6ff;
+  background: linear-gradient(135deg, #383051, #25213f);
+  box-shadow: inset 0 0 0 1px #ad8df329;
+}
+.portfolio-avatar.tone-2 {
+  color: #7ebaff;
+  background: linear-gradient(135deg, #243f60, #1b273f);
+  box-shadow: inset 0 0 0 1px #7ebaff29;
+}
+.portfolio-avatar.tone-3 {
+  color: #ffb37b;
+  background: #3d2a24;
+  box-shadow: inset 0 0 0 1px #ffb37b29;
+}
+.portfolio-avatar.tone-4 {
+  color: #ff93b4;
+  background: #44253b;
+  box-shadow: inset 0 0 0 1px #ff93b429;
+}
+.portfolio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 47dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.portfolio-item {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  background: var(--soft);
+  padding-right: 12px;
+}
+.portfolio-item.selected {
+  background: #152b29;
+  border-color: #2f6256;
+}
+.portfolio-item .icon {
+  flex-shrink: 0;
+  background: transparent;
+  margin-left: 4px;
+}
+.portfolio-item .icon:hover {
+  background: #24423d;
+  color: white;
+}
+.portfolio-select {
+  flex: 1;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.portfolio-select > svg {
+  margin-left: auto;
+}
+.portfolio-select small {
+  margin-top: 3px;
+  font-size: 12px;
+}
+.portfolio-select:focus-visible {
+  outline-offset: -2px;
+}
+.portfolio-item:not(.selected):hover {
+  background: #1f2530;
+  border-color: #3c475d;
+}
+.lock-action,
+.remove-portfolio {
+  border-top: 1px solid var(--edge);
+  padding-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.lock-action:hover {
+  color: white;
+}
+.remove-portfolio {
+  color: var(--red);
+}
+.mobile-portfolio {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .mobile-portfolio {
+    display: flex;
+    align-self: flex-start;
+    max-width: 100%;
+    width: auto;
+    margin: -4px 0 16px;
+    gap: 8px;
+    color: #c5cedb;
+    font-size: 13px;
+  }
+  .mobile-portfolio .avatar {
+    width: 25px;
+    height: 25px;
+    border-radius: 8px;
+    font-size: 10.5px;
+  }
+  .mobile-portfolio svg {
+    color: var(--muted);
+  }
+}
+.lock-screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: radial-gradient(ellipse at 50% 8%, #12322f63, transparent 56%), var(--bg);
+}
+.lock-card {
+  width: min(408px, 100%);
+  min-width: 0;
+  padding: clamp(20px, 5vw, 32px);
+  box-shadow: 0 24px 95px #0005;
+}
+.lock-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+  letter-spacing: -0.6px;
+  font-weight: 660;
+}
+.lock-card h1 {
+  margin: 28px 0 9px;
+  font-size: 24px;
+}
+.lock-card .primary {
+  min-height: 44px;
+}
+.lock-card code {
+  overflow-wrap: anywhere;
+}

@@ -1,3 +1,4 @@
+import { scopedUrl, useUI } from './context.ts'
 import { useState } from 'react'
 import Coinbase from '@web3icons/core/svgs/exchanges/background/coinbase.svg.js'
 import Kraken from '@web3icons/core/svgs/exchanges/background/kraken.svg.js'
@@ -90,6 +91,7 @@ export function Logo({
   fallback?: string
   logo?: string
 }) {
+  const { data } = useUI()
   const [failed, setFailed] = useState('')
   const style = { width: size, height: size }
   if (chain && (id === 'evm' || id === 'other')) {
@@ -102,8 +104,13 @@ export function Logo({
   }
   const local = !nft && (picture(id, chain) || (fallback && tokenIcon(fallback)))
   const remote =
-    logo && /^(stock|jupiter|kraken|nft)\/[a-zA-Z0-9.-]+$/.test(logo) ? '/api/icons/' + logo : undefined
-  const src = logo?.startsWith('stock/') || logo?.startsWith('nft/') ? remote : local || remote
+    logo && /^(stock|robinhood|jupiter|kraken|nft)\/[a-zA-Z0-9.-]+$/.test(logo)
+      ? scopedUrl('/api/icons/' + logo, data.portfolioId)
+      : undefined
+  const src =
+    logo?.startsWith('stock/') || logo?.startsWith('robinhood/') || logo?.startsWith('nft/')
+      ? remote
+      : local || remote
   if (src && src !== failed)
     return (
       <img

@@ -1,7 +1,7 @@
 {
   "name": "foliodock",
   "description": "Self-hosted, read-only multichain portfolio dashboard",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
@@ -15,7 +15,9 @@
     "build": "npm run typecheck && vite build",
     "start": "node server/main.ts",
     "test": "node --test test/*.test.ts",
-    "test:ui": "node scripts/check-ui.mjs"
+    "test:ui": "node scripts/check-ui.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
+    "check:evm": "node scripts/check-evm.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.6",

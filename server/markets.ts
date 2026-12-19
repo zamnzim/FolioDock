@@ -1,4 +1,5 @@
 import { cachedFeed, type MarketCache } from './market-cache.ts'
+import { robinhoodStocks } from './robinhood.ts'
 import { stockChanges } from './stock-history.ts'
 export type { MarketCache } from './market-cache.ts'
 import { stripAddress, stockPriceSource, type Position, type Snapshot } from '../shared/model.ts'
@@ -39,6 +40,9 @@ function groups<T>(list: T[], size: number) {
 }
 const unique = (ids: string[]) => [...new Set(ids)]
 const networkNames: Record<string, string> = {
+  'robinhood chain': 'robinhood',
+  robinhood: 'robinhood',
+  'robinhood-chain': 'robinhood',
   solana: 'solana',
   ethereum: 'ethereum',
   eth: 'ethereum',
@@ -199,7 +203,9 @@ const legacy: Record<string, string> = {
 const knownDeployments = new Map<string, string>()
 for (const [chain, items] of Object.entries(contracts))
   for (const [address, symbol] of items) {
-    const network = ({ 1: 'ethereum', 137: 'polygon', 8453: 'base' } as Record<string, string>)[chain]
+    const network = (
+      { 1: 'ethereum', 137: 'polygon', 8453: 'base', 4663: 'robinhood' } as Record<string, string>
+    )[chain]
     knownDeployments.set(network + ':' + address, symbol)
   }
 async function deployments(cache: MarketCache) {
@@ -220,7 +226,7 @@ async function exchangePrices(ps: Position[], cache: MarketCache) {
   const symbols = new Map<Position, string>()
   const unresolved: Position[] = []
   for (const p of ps) {
-    if (p.symbol === 'USD' && !p.contract) continue
+    if ((p.symbol === 'USD' && !p.contract) || p.coinId === 'story-2') continue
     if (p.contract) {
       const known = knownDeployments.get(contractKey(p) ?? '')
       if (known) symbols.set(p, known)
@@ -306,6 +312,31 @@ async function exchangePrices(ps: Position[], cache: MarketCache) {
   }
 }
 
+// Exchange tickers alone are ambiguous for these native coins. In
+// particular DATA also identifies an unrelated asset on other venues.
+async function nativeFallbacks(ps: Position[], cache: MarketCache) {
+  for (const [chain, symbol, id] of [
+    ['GoChain', 'GO', 'go-gochain'],
+    ['Story', 'DATA', 'ip-story'],
+  ]) {
+    const pending = ps.filter(
+      (p) => !p.contract && !p.protocol && p.price == null && p.chain === chain && p.symbol === symbol,
+    )
+    if (!pending.length) continue
+    const data = await feed('https://api.coinpaprika.com/v1/tickers/' + id, cache, 300_000)
+    const age = Date.now() - Date.parse(data?.last_updated)
+    if (
+      data?.id !== id ||
+      data.symbol !== symbol ||
+      !Number.isFinite(age) ||
+      age < -300_000 ||
+      age > 86_400_000
+    )
+      continue
+    for (const p of pending)
+      apply(p, 'CoinPaprika', data.quotes?.USD?.price, data.quotes?.USD?.percent_change_24h)
+  }
+}
 async function gecko(ps: Position[], keys: Keys) {
   const headers: Record<string, string> = keys.CoinGecko ? { 'x-cg-demo-api-key': keys.CoinGecko.key } : {}
   const ids = unique(ps.filter((p) => p.coinId && p.price == null).map((p) => p.coinId!))
@@ -339,7 +370,12 @@ async function gecko(ps: Position[], keys: Keys) {
 }
 async function cryptoCompare(ps: Position[], key: string) {
   const candidates = ps.filter(
-    (p) => !p.contract && p.coinId && p.price == null && /^[A-Z0-9]{2,14}$/.test(p.symbol),
+    (p) =>
+      !p.contract &&
+      p.coinId &&
+      p.coinId !== 'story-2' &&
+      p.price == null &&
+      /^[A-Z0-9]{2,14}$/.test(p.symbol),
   )
   for (const symbols of groups(unique(candidates.map((p) => p.symbol)), 40)) {
     const data = await get(
@@ -442,7 +478,8 @@ export async function prices(
     holdings.get(mint)!.push(p)
     return true
   }
-  for (const p of ps) if (!route(p)) market.push(p)
+  const rh = await robinhoodStocks(ps, cache)
+  for (const p of ps) if (!rh.has(p) && !route(p)) market.push(p)
   const targets = [...market]
   for (const { quote, parent } of components) {
     if (!route(quote)) targets.push(quote)
@@ -458,6 +495,7 @@ export async function prices(
     await gecko(market, keys)
     await llama(targets)
     await dex(market)
+    await nativeFallbacks(market, cache)
   }
   for (const { token, quote } of components) token.price = quote.price
   for (const p of positions) {
@@ -480,5 +518,5 @@ export async function prices(
       p.price = null
       delete p.priceSource
     }
-  if (holdings.size) await stockChanges(ps, history, cache)
+  if (holdings.size || rh.size) await stockChanges(ps, history, cache)
 }

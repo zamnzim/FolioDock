@@ -24,9 +24,8 @@ import {
 import '@fontsource-variable/geist'
 import './style.css'
 import { Dashboard, Accounts, Holdings } from './portfolio.tsx'
-import { Dialog, KeysPage } from './dialogs.tsx'
+import { Dialog, KeysPage, LockScreen, PortfolioAvatar } from './dialogs.tsx'
 import { type Data, type Modal, UI, request } from './context.ts'
-import { demo as sample } from './demo.ts'
 import { useQuotes } from './realtime.ts'
 import { ago } from './format.ts'
 
@@ -76,11 +75,15 @@ function Tide() {
     </svg>
   )
 }
+const empty: Data = { accounts: [], history: [], keys: [], interval: 0, busy: false }
 function App() {
   const [route, setRoute] = useState(path)
   const [live, setLive] = useState<Data | null>(null)
   const [livePrices, setLivePrices] = useState(false)
-  const [demoData, setSample] = useState(sample)
+  const [demoData, setSample] = useState<Data | null>(null)
+  const [loading, setLoading] = useState(true)
+  const selection = useRef(sessionStorage.getItem('portfolio') ?? undefined)
+  const saving = useRef(false)
   const [modal, setModal] = useState<Modal | null>(null)
   const [toast, setToast] = useState('')
   const [mobile, setMobile] = useState(false)
@@ -90,8 +93,9 @@ function App() {
   const [tick, setTick] = useState(0)
   const inFlight = useRef(0)
   const quotes = useQuotes(live, livePrices && !offline)
-  const data: Data = quotes.data ?? demoData,
-    demo = !live
+  const data: Data = quotes.data ?? demoData ?? empty
+  const demo = !!demoData && !live
+  const active = data.portfolios?.find((p) => p.id === data.portfolioId)
   const account = route.startsWith('account/')
     ? data.accounts.find((a) => a.id === route.slice(8))
     : undefined
@@ -133,35 +137,69 @@ function App() {
     const id = setTimeout(() => setToast(''), 3200)
     return () => clearTimeout(id)
   }, [toast, tick])
-  const load = useCallback(async (quotes = false) => {
-    const version = inFlight.current
-    try {
-      const d = await (quotes ? request('prices', {}) : request('state'))
-      if (version === inFlight.current) {
-        setLive(d)
-        setOffline(false)
-      }
-    } catch (e) {
-      if (version !== inFlight.current) return
-      if ((e as { status: number }).status === 401) {
-        setOffline(false)
-        setLive(null)
-        setModal(null)
-      } else setOffline(true)
+  const apply = useCallback((next: Data | null) => {
+    selection.current = next?.portfolioId
+    if (next?.portfolioId) sessionStorage.setItem('portfolio', next.portfolioId)
+    else sessionStorage.removeItem('portfolio')
+    setSample(null)
+    setLive(next)
+    setOffline(false)
+    if (!next) {
+      setModal(null)
+      setLivePrices(false)
+      setMobile(false)
+      setToast('')
     }
   }, [])
+  const load = useCallback(
+    async (quotes = false) => {
+      if (saving.current) return
+      const version = inFlight.current
+      try {
+        const d = await request(quotes ? 'prices' : 'state', quotes ? {} : undefined, selection.current)
+        if (version === inFlight.current) apply(d)
+      } catch (e) {
+        if (version !== inFlight.current) return
+        const error = e as { status: number; demoAvailable?: boolean }
+        if (error.status === 401) {
+          if (error.demoAvailable) {
+            // Only a brand new server can offer sample data. Configured
+            // installations never even load the demo chunk on a locked visit.
+            const { demo } = await import('./demo.ts')
+            if (version !== inFlight.current) return
+            setOffline(false)
+            setLive(null)
+            setSample((current) => current ?? demo())
+          } else apply(null)
+        } else if (error.status === 409) {
+          // The selected portfolio was removed in another tab. Discard any
+          // open forms before returning to the remaining portfolio.
+          apply(null)
+          go('overview')
+          try {
+            const next = await request('state')
+            if (version === inFlight.current) apply(next)
+          } catch {
+            if (version === inFlight.current) setOffline(true)
+          }
+        } else setOffline(true)
+      } finally {
+        setLoading(false)
+      }
+    },
+    [apply, go],
+  )
   useEffect(() => {
     void load()
   }, [load])
   useEffect(() => {
-    if (demo) setLivePrices(false)
-    const quotes = livePrices && !demo && !offline && !data.busy
+    const quotes = livePrices && !!live && !offline && !data.busy
     let pending = false
     async function poll() {
       if (document.hidden || pending) return
       pending = true
       try {
-        if (!demo || offline) await load(quotes)
+        await load(quotes)
         setTick((t) => t + 1)
       } finally {
         pending = false
@@ -174,7 +212,7 @@ function App() {
       clearInterval(id)
       document.removeEventListener('visibilitychange', poll)
     }
-  }, [load, demo, offline, data.busy, livePrices])
+  }, [load, demo, offline, data.busy, livePrices, data.portfolioId])
   useEffect(() => {
     const navigate = () => {
       setModal(null)
@@ -203,20 +241,27 @@ function App() {
     document.title = title + ' · FolioDock'
   }, [title])
   async function save(endpoint: string, body: unknown, message?: string) {
+    if (saving.current) throw new Error('Please wait for the previous change to finish.')
+    saving.current = true
     inFlight.current++
     try {
-      const d = await request(endpoint, body)
-      setLive(endpoint === 'logout' ? null : d)
-      setOffline(false)
+      const d = await request(endpoint, body, endpoint === 'login' ? undefined : selection.current)
+      apply(endpoint === 'logout' ? null : d)
       if (message) notify(message)
       return d
     } catch (e) {
-      if ((e as { status: number }).status === 401 && endpoint !== 'login') {
-        setLive(null)
-        open({ kind: 'login' })
+      const status = (e as { status: number }).status
+      if (status === 401 && endpoint !== 'login') apply(null)
+      if (status === 409) {
+        apply(null)
+        go('overview')
+        const d = await request('state')
+        apply(d)
+        notify('Portfolio unavailable. Opened the current portfolio.')
       }
       throw e
     } finally {
+      saving.current = false
       inFlight.current++
     }
   }
@@ -225,6 +270,7 @@ function App() {
     try {
       if (offline) await load()
       else if (demo) {
+        const { demo: sample } = await import('./demo.ts')
         setSample(sample())
         notify('Demo snapshot refreshed')
       } else await save('sync', account ? { id: account.id } : {}, 'Refreshing balances')
@@ -241,8 +287,15 @@ function App() {
       open({ kind: page === 'wallets' ? 'wallet' : 'exchange' }, true)
     else open({ kind: 'add' })
   }
+  const ui = { data, livePrices, demo, hidden, route, toggle, go, open, save, notify }
+  if (!live && !demoData)
+    return (
+      <UI.Provider value={ui}>
+        <LockScreen loading={loading} offline={offline} retry={() => void load()} />
+      </UI.Provider>
+    )
   return (
-    <UI.Provider value={{ data, livePrices, demo, hidden, route, toggle, go, open, save, notify }}>
+    <UI.Provider value={ui}>
       <div className={'app ' + (mobile ? 'menu-open ' : '')}>
         {mobile && (
           <button className="shade" onClick={() => setMobile(false)} aria-label="Close navigation" />
@@ -297,10 +350,16 @@ function App() {
               title="Switch portfolio"
               onClick={() => open({ kind: 'workspace' })}
             >
-              <span className="avatar">{demo ? <FlaskConical /> : <LockKeyhole />}</span>
+              {demo ? (
+                <span className="avatar">
+                  <FlaskConical />
+                </span>
+              ) : (
+                <PortfolioAvatar id={data.portfolioId} />
+              )}
               <span className="who">
-                <b>{demo ? 'Demo portfolio' : 'My portfolio'}</b>
-                <small>{demo ? 'Unlock my portfolio' : 'Private workspace'}</small>
+                <b>{demo ? 'Demo portfolio' : (active?.name ?? 'My portfolio')}</b>
+                <small>{demo ? 'Unlock my portfolio' : 'Switch portfolio'}</small>
               </span>
               <ChevronsUpDown size={16} />
             </button>
@@ -401,7 +460,18 @@ function App() {
               </span>
             </button>
           )}
-          <div className="content" key={route + (demo ? 'demo' : 'private')}>
+          {active && (
+            <button
+              className="mobile-portfolio"
+              onClick={() => open({ kind: 'workspace' })}
+              title="Switch portfolio"
+            >
+              <PortfolioAvatar id={active.id} />
+              <b>{active.name}</b>
+              <ChevronsUpDown size={15} />
+            </button>
+          )}
+          <div className="content" key={route + (demo ? 'demo' : (data.portfolioId ?? 'private'))}>
             {account ? (
               <Dashboard account={account} />
             ) : page === 'assets' ? (

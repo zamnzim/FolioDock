@@ -1,9 +1,11 @@
 import { createContext, useContext } from 'react'
 import type { Account, Portfolio, Exchange, Position, Provider } from '../shared/model.ts'
 import type { Asset } from './format.ts'
-export type Data = Portfolio & { busy: boolean }
+export type PortfolioInfo = { id: string; name: string; accounts: number }
+export type Data = Portfolio & { busy: boolean; portfolioId?: string; portfolios?: PortfolioInfo[] }
 export type Modal =
   | { kind: 'login'; next?: Modal }
+  | { kind: 'createPortfolio' | 'managePortfolio' | 'removePortfolio' }
   | { kind: 'wallet' }
   | { kind: 'exchange'; exchange?: Exchange }
   | { kind: 'key'; provider: Provider; connect?: boolean }
@@ -27,19 +29,31 @@ export type Workspace = {
 }
 export const UI = createContext<Workspace>(null!)
 export const useUI = () => useContext(UI)
-export async function request(path: string, body?: unknown) {
+export const scopedUrl = (path: string, id?: string) =>
+  id ? path + '?portfolio=' + encodeURIComponent(id) : path
+export async function request(path: string, body?: unknown, portfolioId?: string) {
+  const headers = new Headers()
+  if (portfolioId) headers.set('X-FolioDock-Portfolio', portfolioId)
+  if (body !== undefined) {
+    headers.set('Content-Type', 'application/json')
+    headers.set('X-FolioDock', '1')
+  }
   const res = await fetch(
     '/api/' + path,
     body !== undefined
       ? {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-FolioDock': '1' },
+          headers,
           body: JSON.stringify(body),
         }
-      : {},
+      : { headers },
   )
   const data = await res.json()
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed.'), { status: res.status })
+  if (!res.ok)
+    throw Object.assign(new Error(data.error || 'Request failed.'), {
+      status: res.status,
+      demoAvailable: data.demoAvailable === true,
+    })
   return data
 }
 export const keyInfo: Record<Provider, { detail: string; hint: string; url: string }> = {

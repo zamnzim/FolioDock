@@ -27,6 +27,7 @@ const hosts: Record<string, string> = {
   'query1.finance.yahoo.com': 'Yahoo Finance',
   'api.exchange.coinbase.com': 'Coinbase token directory',
   'api.coingecko.com': 'CoinGecko',
+  'api.coinpaprika.com': 'CoinPaprika',
   'api.nearblocks.io': 'NearBlocks',
   'pro-api.llama.fi': 'DefiLlama Pro',
   'coins.llama.fi': 'DefiLlama',
@@ -44,6 +45,8 @@ const hosts: Record<string, string> = {
 }
 export function source(url: string) {
   const { hostname, pathname } = new URL(url)
+  if (hostname === 'api.robinhood.com')
+    return pathname.endsWith('/assets') ? 'Robinhood stock registry' : 'Robinhood stock prices'
   if (hostname === 'api.kraken.com') return pathname.includes('/private/') ? 'Kraken' : 'Kraken prices'
   if (hostname === 'api.exchange.coinbase.com' && pathname === '/products') return 'Coinbase Exchange markets'
   if (hostname === 'api.coinbase.com')

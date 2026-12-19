@@ -1,12 +1,12 @@
 # FolioDock
 
-A self-hosted, read-only dashboard for your crypto and DeFi portfolio. Track tokens, tokenized stocks, NFTs, Coinbase and Kraken balances, staking rewards, liquidity pools, daily movers and estimated P&L in one place.
+A self-hosted, read-only dashboard for multiple crypto and DeFi portfolios. Track tokens, tokenized stocks, NFTs, Coinbase and Kraken balances, staking rewards, liquidity pools, daily movers and estimated P&L in one place.
 
-[Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Assets and totals](#assets-and-totals) · [API status](#api-status-and-fallbacks) · [Screenshots](#screenshots) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
+[Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Portfolios](#managing-portfolios) · [EVM coverage](#all-evm-networks) · [Assets and totals](#assets-and-totals) · [API status](#api-status-and-fallbacks) · [Screenshots](#screenshots) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
 
-[![Demo portfolio showing the 30-day balance chart, asset allocation and biggest daily movers](docs/screenshots/dashboard.png)](docs/overview.png)
+[![Sample portfolio showing the 30-day balance chart, asset allocation and biggest daily movers](docs/screenshots/dashboard.png)](docs/overview.png)
 
-*Demo portfolio · [View the full dashboard](docs/overview.png) · [Explore desktop and mobile screenshots](#screenshots)*
+*Sample portfolio · [View the full dashboard](docs/overview.png) · [Explore desktop and mobile screenshots](#screenshots)*
 
 ## Quick start
 
@@ -17,7 +17,7 @@ A self-hosted, read-only dashboard for your crypto and DeFi portfolio. Track tok
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.4.2`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.5.0`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
 | Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. You can explore the demo without API keys. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.4.2 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.4.2) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.4.2-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.4.2-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.5.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.5.0) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.5.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.5.0-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.4.2-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.5.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.4.2` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.5.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.4.2
+  ghcr.io/zamnzim/foliodock:0.5.0
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -151,7 +151,7 @@ Open **[http://127.0.0.1:3001](http://127.0.0.1:3001)** on your computer. The tu
 
 ### Set up your portfolio
 
-1. Select **Demo portfolio → My portfolio** on desktop or **Unlock portfolio** on mobile. Enter your server password. The demo uses sample data and your private workspace starts empty.
+1. On a fresh installation, choose **Demo portfolio → My portfolio** on desktop or **Unlock portfolio** on mobile. Enter your server password. The first successful unlock permanently removes the demo from this installation. **My portfolio** starts empty. Future visits show a password screen when locked.
 2. Go to **Wallets → [Add wallet](docs/screenshots/add-wallet.png)**. Choose a network and enter a [public address or account key](#wallet-inputs). Choose **All EVM networks** to follow one address across supported chains.
 3. Go to **[API keys](docs/screenshots/api-keys.png)** to save credentials for exchanges or data providers. Then open **Exchanges → [Connect exchange](docs/screenshots/connect-exchange.png)** and choose Coinbase or Kraken. Open the account to review its first sync.
 4. Adjust the 30-minute refresh interval in **Settings**. History appears after two snapshots in separate time buckets. Use **⌘K** or **Ctrl+K** to search.
@@ -159,10 +159,25 @@ Open **[http://127.0.0.1:3001](http://127.0.0.1:3001)** on your computer. The tu
 > [!WARNING]
 > Never enter a wallet recovery phrase or wallet private key. Use dedicated read-only exchange keys with trading, transfers and withdrawals disabled.
 
+### Managing portfolios
+
+Select the portfolio name in the sidebar or just below the mobile header. Choose a portfolio to open its overview, or select **Create portfolio**, enter a name and save. The new portfolio opens empty. Each browser tab remembers its selection, so you can compare two portfolios side by side.
+
+| Switch portfolios | Start a new portfolio |
+| --- | --- |
+| ![The switcher with Personal, Trading and Long term portfolios](docs/screenshots/portfolios.png) | ![Creating a Travel fund portfolio](docs/screenshots/create-portfolio.png) |
+
+Each portfolio has its own wallets, exchange connections, API keys, settings, sync status and history. They share **one server password**. Anyone who can unlock the server can open every portfolio. **Lock portfolio** signs this browser out of all of them.
+
+Select the pencil beside the active portfolio to rename or delete it. Deleting requires typing the exact name and permanently removes its data. Keep at least one portfolio. [Back up the volume](#back-up-your-data) before deleting data or upgrading.
+
+![The unlock screen after initial setup](docs/screenshots/unlock.png)
+
 ### Wallet inputs
 
 | Network | What to enter | What to expect |
 | --- | --- | --- |
+| EVM | A public address starting with `0x` followed by 40 hexadecimal characters | Choose [All EVM networks](#all-evm-networks) for a broad scan or select one network such as Robinhood Chain. |
 | Bitcoin | One mainnet address, or an account-level `xpub`, `ypub` or `zpub` | For an xpub, match the address type in your wallet. The default is Native SegWit (`bc1q`). Choose Nested SegWit (`3`), Legacy (`1`) or Taproot (`bc1p`) if applicable. A ypub selects Nested SegWit and a zpub selects Native SegWit. |
 | Cardano | A `stake1…` address or 56-character stake key hash for the whole account, or a payment address for one address | A delegated stake account appears in **Staking**. Its total includes associated UTxOs and available rewards once. Adding the payment addresses separately would count overlapping funds twice. |
 | Injective | An `inj1…` account or its corresponding `0x…` address | Liquid INJ appears in Assets. Open **Staking** to see delegated INJ, unbonding amounts and pending INJ rewards. |
@@ -172,7 +187,7 @@ Bitcoin discovery runs on your server. The extended public key stays in your enc
 
 ### Assets and totals
 
-Open **Assets** or an individual wallet or exchange to switch between **Tokens**, **Stocks** and **NFTs**. Each tab shows its own subtotal. Stocks include recognized xStocks and manual stock entries. To enter a holding yourself, open an account and choose **+ Position**.
+Open **Assets** or an individual wallet or exchange to switch between **Tokens**, **Stocks** and **NFTs**. Each tab shows its own subtotal. Stocks include recognized xStocks, Robinhood stock tokens and manual stock entries. To enter a holding yourself, open an account and choose **+ Position**.
 
 | Setting | How it works |
 | --- | --- |
@@ -198,9 +213,9 @@ After unlocking your portfolio, turn on **Live prices** in the header to update 
 
 ![The Live prices switch in the portfolio header](docs/screenshots/live-prices.png)
 
-- **Live** streams USD trades from [Coinbase](https://docs.cdp.coinbase.com/exchange/websocket-feed/channels) and [Kraken](https://docs.kraken.com/api/docs/websocket-v2/ticker/). Active tabs share the server’s public feeds. Only market symbols go to the exchanges for these subscriptions. No exchange keys are required. FolioDock groups trades into half-second updates and highlights price moves. Quiet markets may stay flat.
+- **Live** streams USD trades from [Coinbase](https://docs.cdp.coinbase.com/exchange/websocket-feed/channels) and [Kraken](https://docs.kraken.com/api/docs/websocket-v2/ticker/). Active tabs viewing the same portfolio share a server subscription. Only market symbols go to the exchanges for these subscriptions. No exchange keys are required. FolioDock groups trades into half-second updates and highlights price moves. Quiet markets may stay flat.
 - The **Live** chart shows up to five minutes in the current tab. Select another time range to see saved history while prices continue to update. Hidden tabs pause streaming. Turning Live off stops the stream in that tab.
-- While visible, the dashboard also checks exchange quotes and Jupiter prices about every 15 seconds. This covers xStock references, unmatched Solana tokens, and markets without an active stream. Other providers fill gaps up to once every two minutes. The server streams up to 100 pairs per venue and automatically reconnects if disconnected.
+- While visible, the dashboard also checks exchange, Jupiter and Robinhood quotes about every 15 seconds. This covers xStock references, unmatched Solana tokens, and markets without an active stream. Other providers fill gaps up to once every two minutes. The server streams up to 100 pairs per venue and automatically reconnects if disconnected.
 - If the switch stays at **Live · 15s** with supported pairs, allow outbound connections to `ws-feed.exchange.coinbase.com` and `ws.kraken.com`. If you use a reverse proxy, enable streaming responses without buffering for `/api/stream`. The browser connects only to your FolioDock server for prices.
 - Live mode uses the latest saved quantities and keeps manual prices unchanged. Use **Refresh balances** or **Settings → Automatic refresh** for wallet activity, staking rewards, NFT floors, pool balances and exchange deposits or withdrawals.
 - To reduce rate limits, FolioDock batches [Coinbase USD products](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/public/list-public-products) and [Kraken tickers](https://docs.kraken.com/api/docs/rest-api/get-ticker-information/). For crypto, Kraken holdings prefer Kraken and other supported assets prefer Coinbase. On-chain tokens are matched by their mint or network and contract address.
@@ -237,7 +252,7 @@ EVM token and DeFi lookups can fall back from DeBank to Zerion and then to explo
 ### NFT coverage
 
 - **Solana** uses Helius when configured and [Magic Eden](https://docs.magiceden.io/) for public collection data and [floor prices](https://docs.magiceden.io/reference/get_collections-symbol-stats). FolioDock also checks [mint accounts](https://solana.com/docs/rpc/http/getmultipleaccounts) for single-supply collectibles, [Metaplex editions](https://www.metaplex.com/docs/smart-contracts/token-metadata) and [non-transferable Token-2022](https://solana.com/docs/tokens/extensions/non-transferrable-tokens) badges. An NFT can appear without a collection listing or floor price. Each recognized mint appears once under **NFTs**. Soulbound items remain visible at any minimum and have no market price.
-- **All EVM networks** checks Ethereum for NFTs by default. Configuring OpenSea, Zerion or Blockscout extends the scan to Base, Arbitrum, Optimism, Polygon, BNB Chain and Avalanche C-Chain, subject to provider support. Individual chain wallets query that network when supported. On Ethereum the token holdings endpoint supplies NFT identifiers and metadata, with a second route available if it fails.
+- **All EVM networks** checks Ethereum for NFTs by default. OpenSea, Zerion and Blockscout extend the scan to their supported networks. A Blockscout PRO key can enable Robinhood Chain NFT discovery where the plan allows. Individual chain wallets query that network when supported. On Ethereum the token holdings endpoint supplies NFT identifiers and metadata, with a second route available if it fails.
 - **Base and Polygon** use public RPCs for native balances, common ERC-20 contracts and previously discovered holdings. Use OpenSea, Zerion or a working Blockscout PRO key to discover new NFTs on these two networks. If discovery fails, FolioDock can check ownership of up to 50 saved items via [ERC-721](https://eips.ethereum.org/EIPS/eip-721) or [ERC-1155](https://eips.ethereum.org/EIPS/eip-1155) per network.
 - Discovery is limited to 1,000 NFTs per provider and network, with floor requests for up to 24 collections per network per refresh. Provider coverage, spam filtering and missing metadata may affect results. Unpriced NFTs show a dash and contribute nothing to totals.
 - **Artwork privacy** depends on your setting. When enabled, the artwork host or gateway can see your server’s IP address and the requested file. FolioDock only fetches links associated with your holdings. The [artwork proxy](server/artwork.ts) checks HTTPS destinations, rejects private addresses and redirects, and serves supported PNG, JPEG, WebP and GIF files up to 24 MiB. IPFS and Arweave links use public gateways. Images that require a signature, a redirect or an unsupported format may show a placeholder.
@@ -292,7 +307,7 @@ Encrypt backups separately and keep any custom password safe. To restore, stop t
 
 ### Update FolioDock
 
-Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep your original `.env` and data volume.
+Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep your original `.env` and data volume. Version 0.5.0 automatically moves existing data into **My portfolio** on first start. To roll back to an older version, restore your pre-upgrade backup. After upgrading, select **Refresh balances** for existing All EVM wallets.
 
 - **Docker Compose** — Run `docker compose pull`, then `docker compose up -d --wait` in the same project directory to update `latest`. To stay on a specific release, replace `latest` with its version in `compose.yaml`.
 - **Docker run** — Pull the new image first. Run `docker stop foliodock` and `docker rm foliodock`. Repeat the [run command](#docker-run) with the new tag, the same volume and your original options.
@@ -311,17 +326,18 @@ Back up first and check the [latest release](https://github.com/zamnzim/FolioDoc
 | Browser cannot connect | Run `curl -fsS http://127.0.0.1:3000/api/health` on the Docker host. Expect `{"ok":true}`. For a remote host, check the SSH tunnel and use local port 3001. |
 | `/data/access-code` is missing | If you set `FOLIODOCK_PASSWORD`, sign in with that password. Otherwise check the container logs and volume permissions. |
 | Startup fails after an update | Confirm the original volume is mounted at `/data` and the original password settings are still in use. |
-| Dashboard shows sample balances | Unlock **My portfolio**. A restart ends active browser sessions. |
+| Dashboard shows sample balances | Unlock **My portfolio** once. If the demo appears again after setup, check that you mounted the original data volume. |
+| Missing a Robinhood Chain holding | Refresh the wallet, confirm the address is on mainnet, set the minimum asset value to zero and check [EVM coverage](#all-evm-networks) and API status. |
 
 ## Screenshots
 
-Select any screenshot to open the full-size image. All balances and positions come from the demo portfolio.
+Select any screenshot to open the full-size image. These images use synthetic holdings and a simulated stream of trades.
 
 | Asset holdings | DeFi positions |
 | :---: | :---: |
 | [![Coin balances, USD values and 24-hour price charts](docs/screenshots/assets.png)](docs/screenshots/assets.png) | [![Uniswap pool expanded to show ETH and USDC deposits and rewards](docs/screenshots/defi.png)](docs/screenshots/defi.png) |
 | **Tokenized stocks** | **NFTs** |
-| [![Apple xStock in the Stocks tab](docs/screenshots/stocks.png)](docs/screenshots/stocks.png) | [![NFT collection cards with floor estimates and an unpriced holding](docs/screenshots/nfts.png)](docs/screenshots/nfts.png) |
+| [![Five xStocks with gains and losses in the Stocks tab](docs/screenshots/stocks.png)](docs/screenshots/stocks.png) | [![NFT collection cards with floor estimates and an unpriced holding](docs/screenshots/nfts.png)](docs/screenshots/nfts.png) |
 | **Wallet by network** | **Exchange by asset** |
 | [![Seven-day wallet history and balances on Ethereum, Base and Arbitrum](docs/screenshots/wallet.png)](docs/screenshots/wallet.png) | [![Three months of Coinbase balance history and allocation across five assets](docs/screenshots/exchange.png)](docs/screenshots/exchange.png) |
 
@@ -337,6 +353,35 @@ Select any screenshot to open the full-size image. All balances and positions co
 
 ## Data coverage
 
+### All EVM networks
+
+Choose **Wallets → Add wallet → All EVM networks** and enter one public `0x` address. Already tracking that address? Select **Refresh balances** once after upgrading. Review the wallet's sync warnings and **API keys → API status** for missing or stale results. A broad scan can take longer than a single-chain refresh and sends the address to multiple public providers.
+
+FolioDock checks **48 mainnets for native balances** without an API key. The [network check](scripts/check-evm.mjs) tests each configured RPC for the expected chain ID, a valid balance response and a block less than 24 hours old. A passing check verifies that route at the time of the test. It cannot guarantee future availability or complete token, NFT or DeFi coverage.
+
+- **Robinhood Chain** uses [mainnet ID 4663](https://robinhood.com/us/en/support/articles/robinhood-chain-mainnet/). FolioDock checks ETH, [wrapped ETH and USDG](https://docs.robinhood.com/chain/contracts/) and looks up listed stock tokens even when the wallet holds no ETH. Under **Assets → Stocks**, recognized contracts use the [Robinhood registry and USD quotes](https://docs.robinhood.com/chain/stock-token-apis/). The estimate uses the bid/ask midpoint times the current shares per token. It can differ from a swap price.
+- **Tokens** use supported explorers, saved contracts, built-in contracts and the [CoinGecko token directory](https://docs.coingecko.com/reference/coins-list). On supported networks FolioDock batches balance checks with [Multicall3](https://github.com/mds1/multicall3). Discovery is bounded. Wallets without gas may only get common token checks on large networks. To see unpriced holdings, set **Minimum asset value (USD)** to `0`.
+- **Indexed positions** can come from DeBank or Zerion. FolioDock checks for missing networks even when an indexer succeeds. If a network fails, the dashboard flags the failure and can keep previously saved balances. Review any manual entries for overlap after upgrading.
+- **Native prices** depend on a current listing. FolioDock can use [CoinPaprika](https://api.coinpaprika.com/v1/tickers/go-gochain) for GoChain and [Data Network](https://api.coinpaprika.com/v1/tickers/ip-story) for the Story network. If a price is unavailable, as with Ubiq during testing, the balance can appear without a dollar value.
+
+<details>
+<summary>48 mainnets with verified public balance routes</summary>
+
+0G, Adi, Arbitrum, Arc, Astar, Avalanche C-Chain, BNB Chain, Base, Berachain, BitTorrent Chain, Bitlayer, Boba, Celo, Core, Cronos, Energy Web, Ethereum, Ethereum Classic, Etherlink, Fantom, Flare, GoChain, HyperEVM, Kaia, Linea, Lukso, Mantle, Metis, Monad, Neon EVM, OP Mainnet, Polygon, Robinhood Chain, Rootstock, SEI Network (EVM), Scroll, Shape, Somnia, Songbird, Sonic, Story, Syscoin, Telos, Ubiq, Unichain, Viction, Wanchain and ZKsync.
+
+</details>
+
+<details>
+<summary>21 catalog networks without a verified public balance route</summary>
+
+Akroma, Atheios, Blast, Callisto, DEXON, Ellaism, Ether1, EtherGem, Ethersocial, Expanse, High Performance Blockchain, MIX Blockchain, Moonbeam, Moonriver, Musicoin, POA, Pirl, Polygon zkEVM, REOSC, Thundercore and Velas EVM.
+
+These entries remain available in the address book. Some networks have retired or migrated. For others, the published endpoints were unreachable, stale or unable to return balances. Check **Manual tracking only** to record a position yourself. An indexer may have additional coverage.
+
+</details>
+
+### Other coverage
+
 <details>
 <summary>Supported networks, exchanges and DeFi coverage</summary>
 
@@ -346,16 +391,16 @@ The network picker includes 167 entries derived from Ledger's currency catalog a
 
 | Source | What FolioDock reads |
 | --- | --- |
-| All EVM networks | [DeBank Cloud Pro](https://docs.cloud.debank.com/en/readme/api-pro-reference/user) for core wallet tokens and net protocol positions when configured. Otherwise [Zerion](https://developers.zerion.io/supported-blockchains) for indexed wallet tokens and protocol positions. Without either indexer, native balances on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain and Avalanche C-Chain, plus token checks on Ethereum, Base and Polygon. |
-| Single EVM chain | [Zerion positions](https://developers.zerion.io/api-reference/wallets/get-wallet-fungible-positions) on indexed chains when configured. Otherwise [Etherscan V2](https://docs.etherscan.io/) where your plan allows, with [public RPCs on 52 chains](shared/evm.ts). On 10 chains, public Blockscout instances provide a native balance fallback and ERC-20 discovery. Unpriced tokens are skipped unless recognized by contract. DeBank is used for the aggregate EVM option only. |
+| All EVM networks | [DeBank Cloud Pro](https://docs.cloud.debank.com/en/readme/api-pro-reference/user) for wallet tokens and protocol positions when configured, with [Zerion](https://developers.zerion.io/supported-blockchains) as an alternate indexer. Public RPCs and supported explorers supplement partial results. See [network coverage and limits](#all-evm-networks). |
+| Single EVM chain | [Zerion positions](https://developers.zerion.io/api-reference/wallets/get-wallet-fungible-positions) where supported. [Etherscan V2](https://docs.etherscan.io/), [public RPCs and selected Blockscout explorers](shared/evm.ts) provide additional balance routes. Token discovery varies by chain. |
 | Solana | Public RPC for SOL and SPL Token / Token-2022 accounts, or [Helius](https://www.helius.dev/solana-token-apis) for enriched token metadata and available prices. Jupiter supplies additional metadata and prices. Unrecognized mints may appear by address. |
 | Solana DeFi | Native stake accounts and [Kamino portfolio](https://api.kamino.finance/documentation/) including lending, liquidity, and vaults by default. Configuring [Vybe Portfolio](https://docs.vybenetwork.com/docs/solana-defi-positions-api) provides broader indexed coverage. Native stake accounts are still checked. If Vybe fails, FolioDock retries Kamino. Vybe requires a separate paid entitlement. |
 | Bitcoin | Confirmed balances from Blockstream, mempool.space, Trezor Blockbook or BlockCypher. Extended keys also use Blockchain.com for batched transaction history checks. See [discovery logic](server/bitcoin.ts). |
 | Cardano and NEAR | [Koios](https://developers.cardano.org/docs/get-started/koios/) for Cardano accounts and payment addresses. NEAR mainnet RPC reads liquid and pool balances. [FastNEAR](https://docs.fastnear.com/api/v1/account-staking), NearBlocks and KitWallet help discover pools and deposits. |
 | Cosmos networks | [17 configured networks](shared/model.ts) including Injective. Public REST providers and Cosmos Directory supply native balances, staking delegations, unbonding and pending native rewards where supported. See [endpoints](server/cosmos.ts). |
 | Other networks | Blockchair, Blockbook and BlockCypher for supported UTXO chains. Public APIs for XRP, TRON, Stellar, Algorand, Sui, Aptos, Tezos, TON, Kaspa, VeChain, Hedera, MultiversX, Stacks, Waves, Filecoin and Flow. See [explorers and RPCs](server/explorers.ts). |
-| Coinbase | One [Advanced Trade account connection](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts). Use a Coinbase App ECDSA / ES256 key name and matching API private key in PEM format with View permission only. Includes available and held amounts. |
-| Kraken | One [Kraken Spot API connection](https://docs.kraken.com/exchange/guides/rest/authentication) with Query Funds permission only. Includes Earn balances returned by the Balance endpoint. |
+| Coinbase | One [Advanced Trade account connection](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts) per portfolio. Use a Coinbase App ECDSA / ES256 key name and matching API private key in PEM format with View permission only. Includes available and held amounts. |
+| Kraken | One [Kraken Spot API connection](https://docs.kraken.com/exchange/guides/rest/authentication) per portfolio with Query Funds permission only. Includes Earn balances returned by the Balance endpoint. |
 | Prices | [Jupiter references for xStocks](#xstock-reference-prices). Crypto prices use Coinbase and Kraken first, then available provider quotes, [Jupiter](https://developers.jup.ag/docs/portal/setup), optional DefiLlama Pro or CryptoCompare, [CoinGecko](https://docs.coingecko.com/reference/endpoint-overview), [DefiLlama](https://api-docs.defillama.com/) and [DEX Screener](https://docs.dexscreener.com/api/reference). Fallbacks depend on network, token identity and market coverage. See [pricing logic](server/markets.ts). |
 
 Public explorers can rate-limit or block requests. Check the account’s sync warnings for incomplete or stale balances. For unsupported assets use **Manual tracking only**, or open an account and select **+ Position**. Enter a quantity and unit price in USD. Use a negative quantity for a liability. For a net USD position, use quantity 1 and the current net value as the unit price, or quantity −1 for net debt. Manual values stay fixed until edited. Check for overlap with receipt tokens or new provider coverage.
@@ -379,7 +424,7 @@ Public explorers can rate-limit or block requests. Check the account’s sync wa
 
 FolioDock is a single-user application. It stores accounts, keys and history in an AES-256-GCM encrypted file under `/data`, using a key derived with scrypt. The server uses an HTTP-only SameSite session cookie. Sessions expire after 12 hours or a server restart. **Lock portfolio** ends the current browser session. The eye icon only masks amounts on screen.
 
-Address sync sends public addresses to the selected indexers, explorers and RPCs, including fallback providers. Market providers receive asset identifiers. NFT lookups send addresses and collection identifiers to the relevant providers. The server can request [token icons](server/tokens.ts) from xStocks, Jupiter and Kraken. Contacting NFT metadata and artwork hosts for previews requires enabling **Show NFT artwork**. The browser loads the resulting images from FolioDock. Exchanges receive authenticated balance requests. Manual-only wallets skip network lookups. The dashboard API never returns saved API credentials.
+Address sync sends public addresses to the selected indexers, explorers and RPCs, including fallback providers. Market providers receive asset identifiers. NFT lookups send addresses and collection identifiers to the relevant providers. The server can request [token icons](server/tokens.ts) from xStocks, Robinhood, Jupiter and Kraken. Contacting NFT metadata and artwork hosts for previews requires enabling **Show NFT artwork**. The browser loads the resulting images from FolioDock. Exchanges receive authenticated balance requests. Manual-only wallets skip network lookups. The dashboard API never returns saved API credentials.
 
 </details>
 
@@ -407,6 +452,8 @@ npx playwright install --only-shell chromium
 npm run test:ui
 npm start
 ```
+
+Run `npm run check:evm` to test the configured public mainnets with a fixed public example address. It uses no saved wallets or API keys. Run `npm run screenshots` after building and installing Chromium to regenerate the README images from an isolated installation with synthetic data.
 
 For hot reload, run `npm run dev` and `npm run ui` in separate terminals. The Vite server proxies API requests to the loopback server on port 3000. The local generated password is in `data/access-code`. Use disposable development data.
 

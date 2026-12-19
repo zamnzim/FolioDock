@@ -1,13 +1,16 @@
-FolioDock 0.4.2 restores xStock 24-hour P&L and streams live prices to the dashboard.
+FolioDock 0.5.0 adds multiple portfolios and expands All EVM networks to 48 verified public mainnets, including Robinhood Chain.
 
-- Turn on **Live prices** to follow public Coinbase and Kraken USD trades. The portfolio total, asset prices, movers and P&L update with the market. The **Live** chart shows up to five minutes of activity in the current tab.
-- The server shares feeds across tabs, retries interruptions and keeps checking exchange and Jupiter quotes about every 15 seconds. Assets outside the streams update as quotes become available. Manual prices stay fixed.
-- Select **Refresh balances** once after upgrading. Open **Assets → Stocks** to see estimated 24-hour gains or losses in dollars and percent. Select a stock to see the comparison price, time and source.
-- Jupiter’s underlying reference still sets each recognized xStock’s value. If comparable local history is missing, FolioDock checks public Yahoo Finance history for the underlying stock or ETF. If neither source has a usable comparison, the estimate stays blank. No new keys or settings are required.
+- Click the portfolio name to switch portfolios or create one. Wallets, exchange connections, API keys, settings, live prices and histories stay separate under one server password. Use the pencil beside the active portfolio to rename or delete it.
+- The demo disappears after the first successful unlock. Existing data opens in **My portfolio**.
+- All EVM networks checks for missing chains even after a successful indexer response. Robinhood Chain stock discovery also works with zero ETH. Stock values use the issuer's reference quotes and share multiplier.
+- Select **Refresh balances** after upgrading. Check the [coverage list](https://github.com/zamnzim/FolioDock/blob/v0.5.0/README.md#all-evm-networks) for the 21 catalog entries without verified public balance routes. Token, NFT and DeFi coverage depends on the chain and provider.
+- The [README](https://github.com/zamnzim/FolioDock/blob/v0.5.0/README.md) includes updated desktop and mobile screenshots, the portfolio switcher and the new lock screen.
 
 ### Upgrade
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.4.2`.
+Back up your volume before starting the new version. The encrypted file upgrades automatically. Restore that backup if you need to return to an earlier version.
+
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.5.0`.
 
 ### Install on a server
 
@@ -28,6 +31,6 @@ docker compose exec foliodock cat /data/access-code
 
 For an offline install, download the `amd64` or `arm64` archive and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with the loaded version tag and run `docker compose up -d --pull never --wait`.
 
-Open http://127.0.0.1:3000 on the host or use an SSH tunnel. Select **Demo portfolio → My portfolio** and enter the generated password. If you set `FOLIODOCK_PASSWORD`, skip the access-code command and use your configured password instead.
+Open http://127.0.0.1:3000 on the host or use an SSH tunnel. On a new installation, select **Demo portfolio → My portfolio** and enter the generated password. If you set `FOLIODOCK_PASSWORD`, skip the access-code command and use your configured password instead.
 
 See the [installation and coverage guide](https://github.com/zamnzim/FolioDock#readme) for remote access, API permissions, supported providers, and backup instructions. Network and protocol coverage depends on your providers. Unsupported positions can be recorded manually.

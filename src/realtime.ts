@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { marketOf, revalue, type Tick, type TickFrame } from '../shared/ticks.ts'
-import type { Data } from './context.ts'
+import { scopedUrl, type Data } from './context.ts'
 
-type Quotes = { ticks: Map<string, Tick>; at: number; connected: string[]; retrying: string[] }
+type Quotes = {
+  portfolioId?: string
+  ticks: Map<string, Tick>
+  at: number
+  connected: string[]
+  retrying: string[]
+}
 
 export function useQuotes(base: Data | null, enabled: boolean) {
   const active = enabled && !!base?.accounts.some((a) => a.positions.some(marketOf))
-  const [quotes, setQuotes] = useState<Quotes>()
+  const portfolioId = base?.portfolioId
+  const [current, setQuotes] = useState<Quotes>()
+  const quotes = current?.portfolioId === portfolioId ? current : undefined
   useEffect(() => {
     if (!active || typeof EventSource === 'undefined') return
     let stream: EventSource | undefined
@@ -20,7 +28,7 @@ export function useQuotes(base: Data | null, enabled: boolean) {
     function connect() {
       close()
       if (document.hidden) return
-      const source = (stream = new EventSource('/api/stream'))
+      const source = (stream = new EventSource(scopedUrl('/api/stream', portfolioId)))
       function watch() {
         window.clearTimeout(watchdog)
         watchdog = window.setTimeout(connect, 15_000)
@@ -34,10 +42,10 @@ export function useQuotes(base: Data | null, enabled: boolean) {
         watch()
         const frame: TickFrame = JSON.parse(e.data)
         setQuotes((previous) => {
-          const ticks = new Map(previous?.ticks)
+          const ticks = new Map(previous?.portfolioId === portfolioId ? previous?.ticks : undefined)
           for (const [key, tick] of ticks) if (tick.at < frame.at - 15_000) ticks.delete(key)
           for (const tick of frame.ticks) ticks.set(tick.market, tick)
-          return { ...frame, ticks }
+          return { ...frame, ticks, portfolioId }
         })
       }
     }
@@ -47,7 +55,7 @@ export function useQuotes(base: Data | null, enabled: boolean) {
       document.removeEventListener('visibilitychange', connect)
       close()
     }
-  }, [active])
+  }, [active, portfolioId])
 
   const data = useMemo(
     () => (base && active && quotes?.ticks.size ? revalue(base, quotes.ticks, quotes.at) : base),

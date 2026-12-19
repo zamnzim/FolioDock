@@ -2,10 +2,12 @@ import {
   createCipheriv,
   createDecipheriv,
   randomBytes,
+  randomUUID,
   scryptSync,
   createHash,
   timingSafeEqual,
 } from 'node:crypto'
+import { InputError } from './addresses.ts'
 import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -85,6 +87,29 @@ export function portfolioView(s: State) {
     showNftArtwork: s.showNftArtwork ?? false,
   }
 }
+type SavedPortfolio = { id: string; name: string; state: State }
+type Library = { version: 2; configured: boolean; active: string; portfolios: SavedPortfolio[] }
+function blank(): State {
+  return { accounts: [], keys: {}, history: [], interval: 30 }
+}
+function singlePortfolio(state: State, configured: boolean): Library {
+  const id = randomUUID()
+  return { version: 2, configured, active: id, portfolios: [{ id, name: 'My portfolio', state }] }
+}
+
+function prepare(state: State) {
+  for (const a of state.accounts) {
+    let refreshStocks = false
+    for (const p of a.positions) {
+      classify(p)
+      if (p.manual || p.assetClass === 'nft' || !stockMint(p)) continue
+      if (p.price != null && !isStockReference(p)) refreshStocks = true
+      clearSwapQuote(p)
+    }
+    if (refreshStocks) a.warnings.push('Refresh balances to load underlying xStock reference prices.')
+  }
+}
+
 export function openStore(dir: string, password?: string) {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const file = join(dir, 'portfolio.enc'),
@@ -103,37 +128,97 @@ export function openStore(dir: string, password?: string) {
   const stored = existsSync(file) ? readFileSync(file) : undefined
   const salt = stored?.subarray(0, 16) ?? randomBytes(16)
   const key = scryptSync(pass, salt, 32, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 })
-  let state: State = { accounts: [], keys: {}, history: [], interval: 30 }
+  let library = singlePortfolio(blank(), false)
+  let migrate = false
   if (stored) {
     try {
       const decipher = createDecipheriv('aes-256-gcm', key, stored.subarray(16, 28))
       decipher.setAuthTag(stored.subarray(28, 44))
-      state = JSON.parse(Buffer.concat([decipher.update(stored.subarray(44)), decipher.final()]).toString())
+      const decoded: Library | State = JSON.parse(
+        Buffer.concat([decipher.update(stored.subarray(44)), decipher.final()]).toString(),
+      )
+      if ('version' in decoded) {
+        if (decoded.version !== 2 || !decoded.portfolios.some((p) => p.id === decoded.active))
+          throw Error('Unknown portfolio format')
+        library = decoded
+      } else {
+        // Previous releases wrote the single private state directly. The
+        // browser's sample data was never part of that file.
+        library = singlePortfolio(decoded, true)
+        migrate = true
+      }
     } catch {
       throw new Error('Failed to unlock portfolio. Check the original password and volume.')
     }
   }
-  for (const a of state.accounts) {
-    let refreshStocks = false
-    for (const p of a.positions) {
-      classify(p)
-      if (p.manual || p.assetClass === 'nft' || !stockMint(p)) continue
-      if (p.price != null && !isStockReference(p)) refreshStocks = true
-      clearSwapQuote(p)
-    }
-    if (refreshStocks) a.warnings.push('Refresh balances to load underlying xStock reference prices.')
-  }
-  function save(next: State) {
+  for (const item of library.portfolios) prepare(item.state)
+  function write(next: Library) {
     const iv = randomBytes(12),
       cipher = createCipheriv('aes-256-gcm', key, iv)
     const encrypted = Buffer.concat([cipher.update(JSON.stringify(next)), cipher.final()])
     writeFileSync(file + '.tmp', Buffer.concat([salt, iv, cipher.getAuthTag(), encrypted]), { mode: 0o600 })
     renameSync(file + '.tmp', file)
-    state = next
+    library = next
   }
-  if (!stored) save(state)
-  return { read: () => state, save, verify: (input: string) => timingSafeEqual(expected, digest(input)) }
+  if (!stored || migrate) write(library)
+  function find(id: string) {
+    const entry = library.portfolios.find((p) => p.id === id)
+    if (!entry) throw new InputError('This portfolio no longer exists.')
+    return entry
+  }
+  function unique(name: string, except?: string) {
+    if (library.portfolios.some((p) => p.id !== except && p.name.toLowerCase() === name.toLowerCase()))
+      throw new InputError('A portfolio with this name already exists.')
+  }
+  function activate(id: string) {
+    find(id)
+    if (!library.configured || id !== library.active) write({ ...library, configured: true, active: id })
+    return id
+  }
+  function create(name: string) {
+    unique(name)
+    const entry: SavedPortfolio = { id: randomUUID(), name, state: blank() }
+    write({ ...library, configured: true, active: entry.id, portfolios: [...library.portfolios, entry] })
+    return entry.id
+  }
+  function rename(id: string, name: string) {
+    find(id)
+    unique(name, id)
+    write({ ...library, portfolios: library.portfolios.map((p) => (p.id === id ? { ...p, name } : p)) })
+  }
+  function remove(id: string, confirmation: string) {
+    if (library.portfolios.length === 1) throw new InputError('Keep at least one portfolio.')
+    if (find(id).name !== confirmation) throw new InputError('Enter the exact portfolio name to confirm.')
+    const portfolios = library.portfolios.filter((p) => p.id !== id)
+    const active = library.active === id ? portfolios[0].id : library.active
+    write({ ...library, portfolios, active })
+    return active
+  }
+  function save(state: State, id = library.active) {
+    find(id)
+    // Merge this result into the latest library. A background sync may
+    // finish after a switch, edit or sync in a different portfolio.
+    write({
+      ...library,
+      configured: true,
+      portfolios: library.portfolios.map((p) => (p.id === id ? { ...p, state } : p)),
+    })
+  }
+  return {
+    list: () =>
+      library.portfolios.map(({ id, name, state }) => ({ id, name, accounts: state.accounts.length })),
+    active: () => library.active,
+    configured: () => library.configured,
+    read: (id = library.active) => find(id).state,
+    activate,
+    create,
+    rename,
+    remove,
+    save,
+    verify: (input: string) => timingSafeEqual(expected, digest(input)),
+  }
 }
+export type Store = ReturnType<typeof openStore>
 
 export function record(s: State, now = Date.now()) {
   const point = snapshot(s.accounts, now)
@@ -168,7 +253,7 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache) {
           ? await checked('Coinbase', () => coinbase(key!))
           : a.exchange === 'Kraken'
             ? await checked('Kraken', () => kraken(key!))
-            : await wallet(a, s.keys, warnings)
+            : await wallet(a, s.keys, warnings, cache)
       if (!a.exchange && !a.manualOnly) positions = await supplement(a, s.keys, positions, warnings)
       a.positions = [...positions.filter((p) => p.quantity !== 0), ...a.positions.filter((p) => p.manual)]
       a.warnings = warnings

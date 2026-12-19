@@ -1,0 +1,71 @@
+import { InputError } from './addresses.ts'
+import { livePrices } from './live.ts'
+import { ticker } from './ticker.ts'
+import { testKeys } from './checks.ts'
+import type { MarketCache } from './markets.ts'
+import { refresh, portfolioView, type State, type Store } from './store.ts'
+
+// One runtime per portfolio. Requests and in-flight jobs keep their original
+// target even when the owner opens another portfolio in a different tab.
+export function portfolio(store: Store, id: string, feeds: MarketCache) {
+  let busy = false
+  let lastAttempt = Date.now()
+  const live = livePrices(feeds)
+  const latest = () => live.read(store.read(id))
+  const stream = ticker(() => latest().accounts)
+  const view = () => ({ ...portfolioView(latest()), busy, portfolioId: id, portfolios: store.list() })
+  function edit(action: (s: State) => void) {
+    if (busy) throw new InputError('A sync is in progress. Try again shortly.')
+    const s = structuredClone(latest())
+    action(s)
+    store.save(s, id)
+  }
+  async function sync(only?: string) {
+    if (busy) return
+    busy = true
+    try {
+      const next = structuredClone(latest())
+      await refresh(next, only, feeds)
+      store.save(next, id)
+      if (!only) lastAttempt = Date.now()
+    } finally {
+      busy = false
+    }
+  }
+  function startSync(only?: string) {
+    void sync(only).catch(() => console.error('Refresh failed. Check disk space and volume permissions.'))
+  }
+
+  async function quotes() {
+    if (!busy) await live.refresh(store.read(id))
+    return view()
+  }
+  function checkKeys() {
+    if (busy) throw new InputError('Wait for the current sync to finish.')
+    busy = true
+    const next = structuredClone(latest())
+    void testKeys(next)
+      .then(() => store.save(next, id))
+      .catch(() => console.error('Unable to save API status.'))
+      .finally(() => {
+        busy = false
+      })
+    return view()
+  }
+  function autoSync() {
+    const { interval, accounts } = store.read(id)
+    if (interval && accounts.length && Date.now() - lastAttempt >= interval * 60000) startSync()
+  }
+  return {
+    id,
+    view,
+    edit,
+    stream,
+    checkKeys,
+    quotes,
+    startSync,
+    autoSync,
+    read: () => store.read(id),
+    isBusy: () => busy,
+  }
+}

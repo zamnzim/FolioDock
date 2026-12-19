@@ -36,6 +36,7 @@ export const networks: Network[] = [
   ...catalog.sort((a, b) => a.name.localeCompare(b.name)),
   { id: 'other', name: 'Other network', symbol: '' },
 ]
+export const evmNetworks = networks.filter((n) => n.evm && n.chain && publicEvm[n.chain]?.length)
 export const network = (id: string) => networks.find((n) => n.id === id)
 export const blockchair: Record<string, string> = {
   bitcoin_cash: 'bitcoin-cash',
@@ -106,7 +107,15 @@ export function coverage(id: string) {
   if (id === 'solana')
     return 'SOL and SPL via public RPC or Helius. Includes native staking and NFTs. Vybe or Kamino supplies DeFi positions.'
   if (id === 'evm')
-    return 'Add DeBank or Zerion for multichain tokens and DeFi. Without either, sync native coins on seven networks and check tokens on Ethereum, Base and Polygon.'
+    return (
+      'Checks native balances on ' +
+      evmNetworks.length +
+      ' public mainnets, including Robinhood Chain. Token coverage varies by chain. Add DeBank or Zerion for indexed tokens and DeFi.'
+    )
+  if (id === 'robinhood')
+    return 'ETH, USDG, wrapped ETH, listed tokens and Robinhood stock tokens on mainnet. Add Blockscout for indexed balances and NFTs.'
+  if (n?.evm && (!n.chain || !publicEvm[n.chain]))
+    return 'No verified live public RPC. This network is outside the automatic scan. Use manual positions or a supported indexer.'
   if (n?.chain)
     return (
       'Zerion for indexed tokens and DeFi. ' +
@@ -152,7 +161,8 @@ export type Position = {
   price: number | null
   change?: number | null
   market?: string
-  stockBaseline?: { at: number; price: number; source: 'Jupiter' | 'Yahoo Finance' }
+  stockMultiplier?: number
+  stockBaseline?: { at: number; price: number; source: 'Jupiter' | 'Yahoo Finance' | 'Robinhood' }
   protocol?: string
   category?: string
   apy?: number
@@ -281,15 +291,19 @@ export function snapshot(accounts: Account[], at = Date.now()): Snapshot {
       if (
         p.price !== null &&
         positionKind(p) === 'asset' &&
-        (!isStockReference(p) || p.priceSource === stockPriceSource)
+        (!isStockReference(p) || p.priceSource === stockPriceSource || p.priceSource === robinhoodPriceSource)
       )
         prices[priceKey(p)] = p.price
   }
   return { at, values, defi, staking, nfts, prices, components }
 }
+export const robinhoodPriceSource = 'Robinhood stock reference'
 export const stockPriceSource = 'Jupiter stock reference'
 export const isStockReference = (p: Pick<Position, 'priceSource'>) =>
-  p.priceSource === stockPriceSource || p.priceSource === 'Previous ' + stockPriceSource
+  p.priceSource === stockPriceSource ||
+  p.priceSource === 'Previous ' + stockPriceSource ||
+  p.priceSource === robinhoodPriceSource ||
+  p.priceSource === 'Previous ' + robinhoodPriceSource
 
 // Keep reference-price history separate from the pre-upgrade swap series.
 // The asset identity and already recorded portfolio totals stay unchanged.

@@ -9,6 +9,8 @@ import {
   Landmark,
   LockKeyhole,
   UserRound,
+  Pencil,
+  FolderPlus,
   Check,
   ShieldCheck,
   LogOut,
@@ -214,7 +216,7 @@ function useForm() {
       </>
     )
   }
-  return { submit, form, button }
+  return { submit, form, button, pending, error }
 }
 function Row({
   icon,
@@ -712,9 +714,135 @@ function Finder() {
     </div>
   )
 }
+export function LockScreen({
+  loading,
+  offline,
+  retry,
+}: {
+  loading: boolean
+  offline: boolean
+  retry: () => void
+}) {
+  return (
+    <div className="lock-screen">
+      <section className="lock-card panel" aria-labelledby="lock-title">
+        <div className="lock-brand">
+          <img src="/logo.svg" width={32} height={32} alt="" />
+          FolioDock
+        </div>
+        <h1 id="lock-title">
+          {loading ? 'Opening FolioDock…' : offline ? 'Server unavailable' : 'Unlock portfolio'}
+        </h1>
+        {loading ? null : offline ? (
+          <div className="options">
+            <p>Check your connection and try again.</p>
+            <button className="primary full" onClick={retry}>
+              Reconnect
+            </button>
+          </div>
+        ) : (
+          <Content m={{ kind: 'login' }} />
+        )}
+      </section>
+    </div>
+  )
+}
+
+export function PortfolioAvatar({ id }: { id?: string }) {
+  const { data } = useUI()
+  const index = data.portfolios?.findIndex((p) => p.id === id) ?? 0
+  const name = data.portfolios?.[index]?.name ?? 'My portfolio'
+  const initials = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => Array.from(w)[0])
+    .join('')
+    .toUpperCase()
+  return (
+    <span aria-hidden="true" className={'avatar portfolio-avatar tone-' + (index % 5)}>
+      {initials}
+    </span>
+  )
+}
+
+function PortfolioSwitcher() {
+  const { data, open, go } = useUI()
+  const { submit, pending, error } = useForm()
+  return (
+    <div className="options portfolio-menu">
+      <div className="portfolio-list">
+        {data.portfolios?.map((p) => {
+          const active = p.id === data.portfolioId
+          return (
+            <div key={p.id} className={'portfolio-item' + (active ? ' selected' : '')}>
+              <button
+                type="button"
+                className="portfolio-select"
+                aria-pressed={active}
+                disabled={pending}
+                onClick={() =>
+                  active
+                    ? open(null)
+                    : submit('portfolios/switch', { id: p.id }, () => go('overview'), 'Switched to ' + p.name)
+                }
+              >
+                <PortfolioAvatar id={p.id} />
+                <span>
+                  <b>{p.name}</b>
+                  <small>
+                    {p.accounts === 0
+                      ? 'No accounts yet'
+                      : p.accounts + (p.accounts === 1 ? ' account' : ' accounts')}
+                  </small>
+                </span>
+                {active && <Check className="up" size={17} />}
+              </button>
+              {active && (
+                <button
+                  className="icon"
+                  type="button"
+                  aria-label="Manage portfolio"
+                  title="Manage portfolio"
+                  onClick={() => open({ kind: 'managePortfolio' })}
+                >
+                  <Pencil size={16} />
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      {error && (
+        <p className="down" role="alert">
+          {error}
+        </p>
+      )}
+      <button
+        className="primary full"
+        type="button"
+        disabled={pending}
+        onClick={() => open({ kind: 'createPortfolio' })}
+      >
+        <FolderPlus />
+        Create portfolio
+      </button>
+      <button
+        className="bare lock-action"
+        type="button"
+        disabled={pending}
+        onClick={() => open({ kind: 'logout' })}
+      >
+        <LogOut size={16} />
+        Lock portfolio
+      </button>
+    </div>
+  )
+}
+
 function Content({ m }: { m: Modal }) {
   const { submit, form, button } = useForm()
   const { demo, open, data, go, hidden } = useUI()
+  const active = data.portfolios?.find((p) => p.id === data.portfolioId)
   switch (m.kind) {
     case 'login':
       return (
@@ -731,7 +859,11 @@ function Content({ m }: { m: Modal }) {
             ),
           )}
         >
-          <p>Sign in to your private portfolio. The demo is separate from your wallets and keys.</p>
+          <p>
+            {demo
+              ? 'Unlock your first private portfolio. This removes the demo from this server.'
+              : 'Enter your server password to access your portfolios.'}
+          </p>
           <label>
             Server password
             <input
@@ -755,7 +887,7 @@ function Content({ m }: { m: Modal }) {
     case 'logout':
       return (
         <form onSubmit={form(() => submit('logout', {}, () => go('overview')))}>
-          <p>Lock your portfolio and return to sample data on this device.</p>
+          <p>Lock all portfolios in this browser. Your server password will be required to reopen them.</p>
           {button('Lock portfolio')}
         </form>
       )
@@ -837,37 +969,102 @@ function Content({ m }: { m: Modal }) {
         </form>
       )
     case 'workspace':
-      return (
+      return demo ? (
         <div className="options">
-          {demo ? (
-            <>
-              <Row
-                title="My portfolio"
-                subtitle="Unlock your wallets and API keys"
-                icon={<LockKeyhole />}
-                onClick={() => open({ kind: 'login' })}
-              />
-              <Row
-                title="Demo portfolio"
-                subtitle="Explore with sample data"
-                icon={<UserRound />}
-                active
-                onClick={() => open(null)}
-              />
-            </>
-          ) : (
-            <>
-              <Row
-                title="My portfolio"
-                subtitle="Private workspace"
-                icon={<UserRound />}
-                active
-                onClick={() => open(null)}
-              />
-              <Row title="Lock portfolio" icon={<LogOut />} onClick={() => open({ kind: 'logout' })} />
-            </>
-          )}
+          <Row
+            title="My portfolio"
+            subtitle="Unlock your wallets and API keys"
+            icon={<LockKeyhole />}
+            onClick={() => open({ kind: 'login' })}
+          />
+          <Row
+            title="Demo portfolio"
+            subtitle="Explore with sample data"
+            icon={<UserRound />}
+            active
+            onClick={() => open(null)}
+          />
         </div>
+      ) : (
+        <PortfolioSwitcher />
+      )
+    case 'createPortfolio':
+      return (
+        <form
+          onSubmit={form((f) =>
+            submit('portfolios', { name: f.get('name') }, () => go('overview'), 'Portfolio created'),
+          )}
+        >
+          <p>
+            Start with an empty portfolio. Wallets, exchanges, API keys, settings and history are separate for
+            each portfolio.
+          </p>
+          <label>
+            Portfolio name
+            <input name="name" maxLength={60} required autoFocus placeholder="Long-term holdings" />
+          </label>
+          {button('Create portfolio')}
+        </form>
+      )
+    case 'managePortfolio':
+      return (
+        active && (
+          <form
+            onSubmit={form((f) =>
+              submit(
+                'portfolios/rename',
+                { id: active.id, name: f.get('name') },
+                () => open({ kind: 'workspace' }),
+                'Portfolio renamed',
+              ),
+            )}
+          >
+            <label>
+              Portfolio name
+              <input name="name" autoFocus required maxLength={60} defaultValue={active.name} />
+            </label>
+            {button('Save name')}
+            {(data.portfolios?.length ?? 0) > 1 && (
+              <button
+                type="button"
+                disabled={data.busy}
+                className="bare remove-portfolio"
+                onClick={() => open({ kind: 'removePortfolio' })}
+              >
+                <Trash2 size={16} />
+                Delete portfolio
+              </button>
+            )}
+          </form>
+        )
+      )
+    case 'removePortfolio':
+      return (
+        active && (
+          <form
+            onSubmit={form((f) =>
+              submit(
+                'portfolios/remove',
+                { id: active.id, name: f.get('name') },
+                () => go('overview'),
+                'Portfolio deleted',
+              ),
+            )}
+          >
+            <p>
+              This permanently deletes <b>{active.name}</b> and its saved accounts, keys, settings and history
+              from FolioDock. Your funds and other portfolios are unaffected.
+            </p>
+            <label>
+              Type the portfolio name to confirm
+              <input name="name" autoComplete="off" autoFocus required maxLength={60} />
+            </label>
+            {button('Delete portfolio', true)}
+            <button type="button" className="secondary" onClick={() => open({ kind: 'workspace' })}>
+              Cancel
+            </button>
+          </form>
+        )
       )
     case 'add':
       return (
@@ -1023,7 +1220,8 @@ function Content({ m }: { m: Modal }) {
           {a.priceSource && <small>Price from {a.priceSource}</small>}
           {a.stockBaseline && (
             <small>
-              Compared with {money(a.stockBaseline.price)} per share ·{' '}
+              Compared with {money(a.stockBaseline.price)} per{' '}
+              {a.entries[0]?.p.stockMultiplier ? 'token' : 'share'} ·{' '}
               {new Date(a.stockBaseline.at).toLocaleString()} · {a.stockBaseline.source}
             </small>
           )}
@@ -1158,7 +1356,10 @@ export function Dialog({ m }: { m: Modal }) {
     asset: m.kind === 'asset' ? m.asset.name : '',
     position: m.kind === 'position' ? m.position.protocol || m.position.chain : '',
     add: 'Add account',
-    workspace: 'Portfolio',
+    workspace: 'Switch portfolio',
+    createPortfolio: 'Create portfolio',
+    managePortfolio: 'Manage portfolio',
+    removePortfolio: 'Delete portfolio',
     search: 'Quick search',
     settings: 'Settings',
     notices: 'Sync details',
