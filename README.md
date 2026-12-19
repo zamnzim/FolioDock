@@ -1,69 +1,243 @@
 # FolioDock
 
-FolioDock is a self-hosted, read-only crypto and DeFi dashboard. Track public wallets and Coinbase and Kraken balances in one private workspace. Inspect an asset to see where you hold it, compare daily movers, or open an account to explore its balances, history and DeFi positions.
+A self-hosted, read-only dashboard for your crypto and DeFi portfolio. Track public wallet addresses, Coinbase and Kraken balances, DeFi positions, daily movers and estimated P&L in one place.
 
-[Latest release](https://github.com/zamnzim/FolioDock/releases/latest) · [Container package](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · [Data coverage](#data-coverage)
+[Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
 
-![The FolioDock overview showing an illustrative demo portfolio](docs/overview.png)
+<details>
+<summary>Preview the dashboard</summary>
 
-## Install with Docker Compose
+![FolioDock overview with sample holdings, allocation, movers and DeFi positions](docs/overview.png)
 
-Use a Linux x86-64 or ARM64 host with Docker Engine and Compose v2, or Docker Desktop. Start in a dedicated folder. Choose one installation method.
+</details>
 
-### From a release archive
+## Quick start
 
-Download [the release assets](https://github.com/zamnzim/FolioDock/releases/latest) using a GitHub account with repository access. Transfer `compose.yaml`, `SHA256SUMS` and the archive for the server to the same folder on the server. Pick `amd64` for x86-64 or `arm64` for ARM64. For example, on an Intel or AMD Linux server run
+1. [Get the image](#get-the-image) on your Docker host.
+2. Choose **one** deployment method. [Docker Compose](#docker-compose) keeps server settings in a file. [Docker run](#docker-run) starts the same image with a single command.
+3. [Open the dashboard](#first-login) and unlock your private portfolio.
 
-```sh
-sha256sum --ignore-missing --check SHA256SUMS
-docker load -i foliodock-0.1.0-linux-amd64.tar.gz
-docker compose up -d --pull never
-```
+| Requirement | Details |
+| --- | --- |
+| Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
+| Image | [`ghcr.io/zamnzim/foliodock:0.1.0`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) |
+| Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
+| Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
+| Network | Outbound HTTPS is needed for live balances and prices. You can explore the demo without API keys. |
 
-This path works without giving the server registry credentials. The server still needs outbound HTTPS to sync balances and prices.
+The commands below use a POSIX shell. For Compose, check that `docker compose version` works. If you want to supply your own password, read [Configuration](#configuration) **before the first start**.
 
-### From GitHub Container Registry
+## Get the image
 
-Download [compose.yaml](https://github.com/zamnzim/FolioDock/releases/download/v0.1.0/compose.yaml). For private packages, sign in with a GitHub username and a classic personal access token with `read:packages` and access to the package. Enter the token at Docker's password prompt. See [GitHub's registry guide](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+For a private [GitHub package](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock), sign in with a GitHub account that can read it. Replace `YOUR_GITHUB_USERNAME` and enter a [classic personal access token](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic) with `read:packages` at Docker’s password prompt. Skip this step if Docker is already signed in.
 
 ```sh
 docker login ghcr.io -u YOUR_GITHUB_USERNAME
-docker compose pull
-docker compose up -d
 ```
 
-The Compose file pins `ghcr.io/zamnzim/foliodock:0.1.0`. The registry also has a moving `latest` tag.
-
-### Build from the source checkout
+Pull the release for your host’s architecture.
 
 ```sh
-git clone https://github.com/zamnzim/FolioDock.git
-cd FolioDock
-docker compose -f compose.yaml -f compose.build.yaml up -d --build
+docker pull ghcr.io/zamnzim/foliodock:0.1.0
 ```
 
-## Open your portfolio
+<details>
+<summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Get the generated password on the Docker host. Keep this output private.
+1. Open the [v0.1.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.1.0) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.1.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.1.0-linux-arm64.tar.gz` for ARM64.
+3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
-   ```sh
-   docker compose exec foliodock cat /data/access-code
-   ```
+```sh
+sha256sum --check --ignore-missing SHA256SUMS &&
+  docker load -i "foliodock-0.1.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+```
 
-2. Open [FolioDock on localhost](http://127.0.0.1:3000). For a remote server, run the following command on your computer and keep the tunnel open while using the app. Replace `user@server` with your SSH destination.
+Continue with either deployment method below. Both use the image you just loaded.
 
-   ```sh
-   ssh -N -L 3000:127.0.0.1:3000 user@server
-   ```
+</details>
 
-3. Choose **Demo portfolio → My portfolio**, or **Unlock portfolio** on mobile. Enter the server password. The public demo uses fictional balances and generated history. Nothing from the demo is copied into your private portfolio.
-4. Choose **Wallets → Add wallet**. Pick a network and enter a public receiving address. For EVM, use **All EVM networks** to aggregate one address. For UTXO networks, add each receiving and change address you want to follow. There is no Ledger device pairing or extended-key discovery.
-5. Open **API keys** to add an indexer or exchange credential. Then choose **Exchanges → Connect exchange**. Saving a key stores the credential. The first sync checks it with the provider. Open the account to see sync errors.
-6. Use **Settings** to change the automatic refresh interval. The default is 30 minutes. A manual refresh also records a snapshot. Charts need at least two time buckets. Press **⌘K** or **Ctrl+K** to search.
+## Docker Compose
 
-**Never enter a wallet recovery phrase or wallet private key.** Use dedicated read-only API credentials. FolioDock does not need transfer, withdrawal or trading rights.
+**1. Create a directory for the deployment** after you [get the image](#get-the-image). Run all Compose commands from this directory.
+
+```sh
+mkdir -p foliodock
+cd foliodock
+```
+
+**2. Save [compose.yaml](https://github.com/zamnzim/FolioDock/releases/download/v0.1.0/compose.yaml)** in that directory, or copy the following into a file named `compose.yaml`.
+
+```yaml
+services:
+  foliodock:
+    image: ${FOLIODOCK_IMAGE:-ghcr.io/zamnzim/foliodock:0.1.0}
+    restart: unless-stopped
+    ports:
+      - "${FOLIODOCK_BIND:-127.0.0.1}:${FOLIODOCK_PORT:-3000}:3000"
+    environment:
+      FOLIODOCK_PASSWORD: ${FOLIODOCK_PASSWORD:-}
+      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+    volumes:
+      - foliodock-data:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  foliodock-data:
+```
+
+**3. Start FolioDock and check its status.** The service should report `healthy`.
+
+```sh
+docker compose up -d --wait
+docker compose ps
+```
+
+**4. Get your generated password.** Keep the output private. Skip this step if you set `FOLIODOCK_PASSWORD`.
+
+```sh
+docker compose exec foliodock cat /data/access-code
+```
+
+Continue to [First login](#first-login).
+
+## Docker run
+
+**1. Start the container** after you [get the image](#get-the-image). Docker creates the `foliodock-data` volume the first time you run this command.
+
+```sh
+docker run -d \
+  --name foliodock \
+  --restart unless-stopped \
+  --publish 127.0.0.1:3000:3000 \
+  --volume foliodock-data:/data \
+  --read-only \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  ghcr.io/zamnzim/foliodock:0.1.0
+```
+
+**2. Check the container health.** If it says `starting`, wait a few seconds and check again.
+
+```sh
+docker inspect --format '{{.State.Health.Status}}' foliodock
+```
+
+**3. Get your generated password** once the container reports `healthy`. Keep the output private. Skip this step if you supplied a password.
+
+```sh
+docker exec foliodock cat /data/access-code
+```
+
+## First login
+
+### Local computer
+
+Open **[http://127.0.0.1:3000](http://127.0.0.1:3000)** on the machine running Docker.
+
+### Remote server
+
+Both install methods bind to the server’s loopback interface. On **your computer**, replace `user@server` with the server’s SSH login and keep this tunnel running.
+
+```sh
+ssh -N -L 127.0.0.1:3001:127.0.0.1:3000 user@server
+```
+
+Open **[http://127.0.0.1:3001](http://127.0.0.1:3001)** on your computer. The tunnel uses local port 3001 so you can also run a separate local instance on 3000.
+
+### Set up your portfolio
+
+1. Select **Demo portfolio → My portfolio** on desktop or **Unlock portfolio** on mobile. Enter your server password. The demo uses sample data and your private workspace starts empty.
+2. Go to **Wallets → Add wallet**. Choose a network and paste a public receiving address. Choose **All EVM networks** to follow one address across supported chains.
+3. Go to **API keys** to save credentials for exchanges or data providers. Then open **Exchanges → Connect exchange** and choose Coinbase or Kraken. Open the account to review its first sync.
+4. Adjust the 30-minute refresh interval in **Settings**. History appears after two snapshots in separate time buckets. Use **⌘K** or **Ctrl+K** to search.
+
+> [!WARNING]
+> Never enter a wallet recovery phrase or wallet private key. Use dedicated read-only exchange keys with trading, transfers and withdrawals disabled.
+
+## Configuration
+
+The defaults work without an environment file. To customize them, use the settings for your deployment method.
+
+- **Docker Compose** reads a private `.env` file beside `compose.yaml`. See [`.env.example`](.env.example).
+- **Docker run** accepts `FOLIODOCK_PASSWORD` and `SECURE_COOKIE` through `--env-file .env`. Insert that flag before the image name. Set the port, bind address and image directly in the command.
+
+| Setting | Default | Docker Compose | Docker run |
+| --- | --- | --- | --- |
+| Host port | `3000` | `FOLIODOCK_PORT=8080` | Change the mapping to `--publish 127.0.0.1:8080:3000` |
+| Bind address | `127.0.0.1` | `FOLIODOCK_BIND` | First field of `--publish` |
+| Image version | `0.1.0` | `FOLIODOCK_IMAGE` with the full image reference | Last argument to `docker run` |
+| Portfolio password | Generated on first start | `FOLIODOCK_PASSWORD` | `FOLIODOCK_PASSWORD` in the env file |
+| HTTPS-only session cookie | `false` | `SECURE_COOKIE=true` | `SECURE_COOKIE=true` in the env file |
+
+> [!IMPORTANT]
+> The password unlocks the encrypted portfolio. If you supply one, use 12–512 characters and keep the original value for the lifetime of the volume. Changing it prevents FolioDock from reading the data. The generated password is stored alongside the encrypted file, so protect the entire volume and any backups.
+
+For a permanent remote URL, put an HTTPS reverse proxy in front of FolioDock, keep the backend port private and set `SECURE_COOKIE=true`. Leave this setting off when using the local HTTP URLs above.
+
+## Manage your deployment
+
+| Task | Docker Compose | Docker run |
+| --- | --- | --- |
+| View logs | `docker compose logs -f --tail 100 foliodock` | `docker logs -f --tail 100 foliodock` |
+| Stop | `docker compose stop` | `docker stop foliodock` |
+| Start again | `docker compose start` | `docker start foliodock` |
+| Restart | `docker compose restart` | `docker restart foliodock` |
+| Remove container, keep data | `docker compose down` | `docker stop foliodock` then `docker rm foliodock` |
+
+### Back up your data
+
+Stop the service, copy `/data` into a new private directory outside the repository, then start it again. Use the commands for your installation.
+
+**Docker Compose**
+
+```sh
+docker compose stop
+docker compose cp foliodock:/data "$HOME/foliodock-backup-$(date +%Y%m%d-%H%M%S)"
+docker compose start
+```
+
+**Docker run**
+
+```sh
+docker stop foliodock
+docker cp foliodock:/data "$HOME/foliodock-backup-$(date +%Y%m%d-%H%M%S)"
+docker start foliodock
+```
+
+Encrypt backups separately and keep any custom password safe. To restore, stop the service, restore the files to the volume’s root with ownership UID 1000, then start with the original password settings.
+
+### Update FolioDock
+
+Back up first. Check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest) for the new image tag. The examples above pin version `0.1.0`.
+
+- **Docker Compose** — Update the image tag in `compose.yaml` or set `FOLIODOCK_IMAGE` in `.env`. Run `docker compose pull`, then `docker compose up -d --wait` in the same project directory.
+- **Docker run** — Pull the new image first. Run `docker stop foliodock` and `docker rm foliodock`. Repeat the [run command](#docker-run) with the new tag, the same volume and your original options.
+- **Archive installs** — Load the new archive with `docker load` in place of the pull step, then use the matching tag.
+
+> [!CAUTION]
+> `docker compose down -v` deletes the named volume. Compose normally prefixes the volume name with the project name, while the standalone command uses `foliodock-data`. Keep the same volume when recreating a container. Run only one FolioDock instance per volume.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| `denied` or `unauthorized` on pull | Confirm your GitHub account has package access and sign in again with a classic token that has `read:packages`. You can also [load the archive](#get-the-image). |
+| Port 3000 is in use | Change the host port in [Configuration](#configuration). Keep the container port at 3000. |
+| Browser cannot connect | Run `curl -fsS http://127.0.0.1:3000/api/health` on the Docker host. Expect `{"ok":true}`. For a remote host, check the SSH tunnel and use local port 3001. |
+| `/data/access-code` is missing | If you set `FOLIODOCK_PASSWORD`, sign in with that password. Otherwise check the container logs and volume permissions. |
+| Startup fails after an update | Confirm the original volume is mounted at `/data` and the original password settings are still in use. |
+| Dashboard shows sample balances | Unlock **My portfolio**. A restart ends active browser sessions. |
 
 ## Data coverage
+
+<details>
+<summary>Supported networks, exchanges and DeFi coverage</summary>
+
+For UTXO networks, add each receiving and change address you want to follow. FolioDock uses public addresses without Ledger device pairing or extended-key discovery.
 
 The network picker includes 167 entries derived from Ledger's currency catalog and an **Other network** option. Catalog entries are address-book choices. Automatic sync depends on the chain, address format, provider plan and protocol. FolioDock does not provide universal Ledger or DeFi coverage. Some networks, especially privacy chains, cannot expose balances from a public address alone.
 
@@ -80,33 +254,41 @@ The network picker includes 167 entries derived from Ledger's currency catalog a
 
 For unsupported assets use **Manual tracking only**, or open an account and select **+ Position**. Enter a quantity and unit price in USD. Use a negative quantity for a liability. For a net USD position, use quantity 1 and the current net value as the unit price, or quantity −1 for net debt. Manual values stay fixed until edited. Check for overlap with receipt tokens or new provider coverage.
 
-### Reading the numbers
+</details>
+
+<details>
+<summary>How balances, P&L and history are calculated</summary>
 
 - **Total balance** adds priced coins and net DeFi positions. Allocation shows positive gross values. Debts reduce the balance and are omitted from the ring.
 - **24h P&L** estimates market movement on current quantities using available 24-hour price changes or comparable local price snapshots. Hover the info icon for coverage. This excludes transaction history, realized gains, fees and actual cost basis. It is unsuitable for tax reporting.
 - **Balance history** includes deposits, withdrawals and changes in coverage. Snapshots use five-minute buckets for two days, hourly buckets for the next 30 days, and daily buckets up to two years. Removing an account also removes its values from history.
 - **Biggest movers** ranks coins by absolute daily percentage change. Live sparklines build from local snapshots. An unavailable price or APY is shown as a dash. Verify balances directly with your providers before acting on them.
 
-## Privacy and operations
+</details>
 
-- Compose listens on `127.0.0.1:3000`. Use an SSH tunnel or an HTTPS reverse proxy for remote access. Keep the backend port private. With HTTPS set `SECURE_COOKIE=true`. See [.env.example](.env.example) for optional port and password settings.
-- This is a single-user application. Browser sessions expire after 12 hours or a server restart. The server uses an HTTP-only SameSite cookie and requires authenticated API access to read the private portfolio. The **Lock portfolio** action ends the current browser session. The eye icon only masks amounts on screen.
-- The server stores accounts, keys and history in an AES-256-GCM encrypted file under `/data`. The key is derived using scrypt. The default generated access code lives **in the same volume**. Anyone with that volume can read both. For separate password storage, set a strong `FOLIODOCK_PASSWORD` of 12–512 characters **before first startup** and protect your environment file. Keep the original password for the lifetime of the volume. Changing it will prevent decryption.
-- Protect Docker host access and backups. Run a single container per data volume. To back up, stop the service, copy the data, and restart it from the same Compose project directory.
+<details>
+<summary>Privacy and session details</summary>
 
-  ```sh
-  docker compose stop
-  docker compose cp foliodock:/data ./foliodock-backup
-  docker compose start
-  ```
+FolioDock is a single-user application. It stores accounts, keys and history in an AES-256-GCM encrypted file under `/data`, using a key derived with scrypt. The server uses an HTTP-only SameSite session cookie. Sessions expire after 12 hours or a server restart. **Lock portfolio** ends the current browser session. The eye icon only masks amounts on screen.
 
-  Store backups outside the checkout, encrypt them separately, and keep any external password safe. To restore, stop the service, restore the original files to `/data` with ownership UID 1000, and restart with the original password settings. Avoid `docker compose down -v` on a real installation. It deletes the volume.
-- Address sync sends your public address to the selected indexers and public explorers or RPCs, including fallbacks. Market providers receive asset identifiers. Exchanges receive authenticated balance requests. Manual-only wallets skip network lookups. No API credentials are returned by the dashboard API.
-- Check `docker compose ps`, `docker compose logs foliodock`, and `GET /api/health` for startup problems. For updates, back up the volume, download the new Compose file into the same project directory and pull or load the new image before running `docker compose up -d`.
+Address sync sends public addresses to the selected indexers, explorers and RPCs, including fallback providers. Market providers receive asset identifiers. Exchanges receive authenticated balance requests. Manual-only wallets skip network lookups. The dashboard API never returns saved API credentials.
+
+</details>
 
 ## Development
 
-Use Node.js 24.14 or later and npm. The server and client share TypeScript models.
+<details>
+<summary>Build from source or run the development server</summary>
+
+To build the container from a checkout, run the following commands with Git access to the repository.
+
+```sh
+git clone https://github.com/zamnzim/FolioDock.git
+cd FolioDock
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```
+
+For local development without Docker, use Node.js 24.14 or later and npm. The server and client share TypeScript models.
 
 ```sh
 npm ci
@@ -120,6 +302,8 @@ npm start
 For hot reload, run `npm run dev` and `npm run ui` in separate terminals. The Vite server proxies API requests to the loopback server on port 3000. The local generated password is in `data/access-code`. Use disposable development data.
 
 The [release workflow](.github/workflows/release.yml) tests a version tag, builds Linux amd64 and arm64 images, publishes them to GHCR and attaches Compose, compressed Docker archives and checksums to the GitHub release.
+
+</details>
 
 ## Credits
 
