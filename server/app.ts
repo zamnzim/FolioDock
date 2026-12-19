@@ -1,3 +1,4 @@
+import { testKeys } from './checks.ts'
 import { tokenImage } from './tokens.ts'
 import Fastify from 'fastify'
 import cookie from '@fastify/cookie'
@@ -10,11 +11,17 @@ import { z } from 'zod'
 import { InputError, normalizeAddress } from './addresses.ts'
 import { bitcoinTypes, nativeNetworks, network, providers, type Account } from '../shared/model.ts'
 import { coinbaseJWT } from './providers.ts'
-import { openStore, refresh, record, type State } from './store.ts'
+import { openStore, refresh, record, portfolioView, type State } from './store.ts'
 
 const id = z.string().uuid()
 const name = z.string().trim().min(1).max(60)
+const validatorIds = z
+  .array(z.number().int().min(0).max(1e9))
+  .max(50)
+  .transform((ids) => [...new Set(ids)])
+  .optional()
 const wallet = z.object({
+  validatorIds,
   network: z.string().max(64),
   name,
   address: z
@@ -29,7 +36,7 @@ const wallet = z.object({
 const exchange = z.object({ name, exchange: z.enum(['Coinbase', 'Kraken']) })
 const key = z.object({
   provider: z.enum(providers),
-  key: z.string().trim().min(4).max(1024).regex(/^\S+$/),
+  key: z.string().trim().min(4).max(8192).regex(/^\S+$/),
   secret: z.string().trim().max(8192).optional(),
 })
 const manual = z.object({
@@ -45,6 +52,8 @@ const manual = z.object({
   price: z.number().min(0).max(1e16),
   protocol: z.string().trim().max(40).optional(),
   category: z.string().trim().max(40).optional(),
+  assetClass: z.enum(['token', 'stock', 'nft']).optional(),
+  poolName: z.string().trim().max(100).optional(),
   earned: z.number().finite().min(0).max(1e25).optional(),
   apy: z.number().min(-100).max(1e6).optional(),
 })
@@ -77,7 +86,7 @@ export async function makeApp(dir: string, password?: string) {
   const ttl = 12 * 3600
   let busy = false
   let lastAttempt = Date.now()
-  const view = () => ({ ...store.read(), keys: Object.keys(store.read().keys), busy })
+  const view = () => ({ ...portfolioView(store.read()), busy })
   function edit(action: (s: State) => void) {
     if (busy) throw new InputError('A sync is in progress. Try again shortly.')
     const s = structuredClone(store.read())
@@ -159,9 +168,12 @@ export async function makeApp(dir: string, password?: string) {
       })
       api.get<{ Params: { source: string; id: string } }>('/icons/:source/:id', async (req, reply) => {
         const key = req.params.source + '/' + req.params.id
-        if (!store.read().accounts.some((a) => a.positions.some((p) => p.logo === key)))
-          return reply.code(404).send()
-        const image = await tokenImage(key).catch(() => null)
+        const owned = store
+          .read()
+          .accounts.flatMap((a) => a.positions)
+          .find((p) => p.logo === key)
+        if (!owned) return reply.code(404).send()
+        const image = await tokenImage(key, owned.artUrl).catch(() => null)
         if (!image) return reply.code(404).send()
         return reply.header('cache-control', 'private, max-age=86400').type(image.type).send(image.bytes)
       })
@@ -172,8 +184,10 @@ export async function makeApp(dir: string, password?: string) {
         return view()
       })
       api.post('/settings', async (req) => {
-        const { interval } = z
+        const { interval, includeNfts, minimumUsd } = z
           .object({
+            includeNfts: z.boolean().optional(),
+            minimumUsd: z.number().finite().min(0).max(1e15).optional(),
             interval: z
               .number()
               .int()
@@ -182,6 +196,8 @@ export async function makeApp(dir: string, password?: string) {
           .parse(req.body)
         edit((s) => {
           s.interval = interval
+          if (includeNfts != null) s.includeNfts = includeNfts
+          if (minimumUsd != null) s.minimumUsd = minimumUsd
         })
         return view()
       })
@@ -197,6 +213,7 @@ export async function makeApp(dir: string, password?: string) {
         if (provider === 'Kraken' && (!secret || !/^[A-Za-z0-9+/]+={0,2}$/.test(secret)))
           throw new InputError('Enter the Kraken API secret in base64 format.')
         edit((s) => {
+          if (s.health) delete s.health[provider]
           s.keys[provider] = { key: k, secret }
         })
         const accounts = store.read().accounts
@@ -206,10 +223,23 @@ export async function makeApp(dir: string, password?: string) {
         else if (!isExchange && accounts.some((a) => !a.manualOnly)) startSync()
         return view()
       })
+      api.post('/keys/check', { config: { rateLimit: { max: 3, timeWindow: 60000 } } }, async () => {
+        if (busy) throw new InputError('Wait for the current sync to finish.')
+        busy = true
+        const next = structuredClone(store.read())
+        void testKeys(next)
+          .then(() => store.save(next))
+          .catch(() => console.error('Unable to save API status.'))
+          .finally(() => {
+            busy = false
+          })
+        return view()
+      })
       api.post('/keys/remove', async (req) => {
         const { provider } = z.object({ provider: z.enum(providers) }).parse(req.body)
         edit((s) => {
           delete s.keys[provider]
+          if (s.health) delete s.health[provider]
           for (const a of s.accounts)
             if (a.exchange === provider) a.warnings = ['Key removed. Showing last saved balances.']
         })
@@ -243,10 +273,14 @@ export async function makeApp(dir: string, password?: string) {
         return a
       }
       api.post('/accounts/rename', async (req) => {
-        const input = z.object({ id, name }).parse(req.body)
+        const input = z.object({ id, name, validatorIds }).parse(req.body)
         edit((s) => {
-          find(s, input.id).name = input.name
+          const a = find(s, input.id)
+          a.name = input.name
+          if (input.validatorIds) a.validatorIds = input.validatorIds
         })
+        if (input.validatorIds && !store.read().accounts.find((a) => a.id === input.id)?.manualOnly)
+          startSync(input.id)
         return view()
       })
       api.post('/accounts/remove', async (req) => {
@@ -257,6 +291,8 @@ export async function makeApp(dir: string, password?: string) {
             delete p.values[uuid]
             delete p.defi[uuid]
             if (p.staking) delete p.staking[uuid]
+            if (p.nfts) delete p.nfts[uuid]
+            if (p.components) delete p.components[uuid]
           }
           if (!s.accounts.length) s.history = []
         })
@@ -264,6 +300,8 @@ export async function makeApp(dir: string, password?: string) {
       })
       api.post('/positions', async (req) => {
         const { account, ...p } = manual.parse(req.body)
+        if (p.assetClass === 'nft' && (!Number.isSafeInteger(p.quantity) || p.quantity < 1 || p.protocol))
+          throw new InputError('Enter a positive whole number of NFTs.')
         edit((s) => {
           const a = find(s, account)
           if (p.id && !a.positions.some((x) => x.manual && x.id === p.id))

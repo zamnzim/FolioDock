@@ -1,3 +1,4 @@
+import { source, report, responseProblem } from './health.ts'
 import { stockSymbols, stockLogo } from './tokens.ts'
 import { createHash, createHmac, createPrivateKey, randomBytes, sign } from 'node:crypto'
 import { type Position, type Provider } from '../shared/model.ts'
@@ -19,13 +20,22 @@ export async function firstAvailable<T>(label: string, readers: (() => Promise<T
 }
 
 export async function request(url: string, options: RequestInit = {}) {
+  const provider = source(url)
   try {
     const r = await fetch(url, {
       ...options,
       redirect: 'error',
       signal: options.signal ?? AbortSignal.timeout(12000),
     })
-    if (!r.ok)
+    if (!r.ok) {
+      report(
+        provider,
+        [401, 403].includes(r.status)
+          ? 'Access denied (HTTP ' + r.status + ')'
+          : r.status === 429
+            ? 'Rate limit reached (HTTP 429)'
+            : 'HTTP ' + r.status,
+      )
       throw new ProviderError(
         [401, 403].includes(r.status)
           ? 'Access denied. Check key and plan.'
@@ -33,11 +43,23 @@ export async function request(url: string, options: RequestInit = {}) {
             ? 'Rate limited. Try again later.'
             : 'Provider returned HTTP ' + r.status + '.',
       )
+    }
     const data = await r.json()
     if (data == null || typeof data !== 'object') throw new Error()
+    const problem = responseProblem(provider, data)
+    report(provider, problem)
+    if (problem) throw new ProviderError('Provider rejected the request or returned incomplete data.')
     return data
   } catch (e) {
     if (e instanceof ProviderError) throw e
+    report(
+      provider,
+      e instanceof SyntaxError
+        ? 'Invalid response'
+        : options.signal?.aborted || (e instanceof Error && e.name === 'TimeoutError')
+          ? 'Request timed out'
+          : 'Connection failed',
+    )
     throw new ProviderError('Could not read a response from the provider.')
   }
 }
@@ -288,7 +310,7 @@ export async function kraken(key: Key) {
       if (stock && stockSymbols.has(stock)) {
         const p = coin(stock, v, 'Kraken', stockSymbols.get(stock))
         delete p.coinId
-        return { ...p, id, logo: stockLogo(stock) }
+        return { ...p, id, logo: stockLogo(stock), assetClass: 'stock' as const }
       }
       const symbol = names[asset] || asset
       const staked = id.endsWith('.S')

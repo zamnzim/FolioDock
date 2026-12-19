@@ -35,18 +35,18 @@ function utxo(id: string, a: string, keys: Keys) {
   const readers: Reader[] = []
   const chain = blockchair[id]
   if (chain)
-    readers.push(async () => {
-      const key = keys.Blockchair?.key
-      const data = await request(
-        'https://api.blockchair.com/' +
-          chain +
-          '/dashboards/address/' +
-          a +
-          (key ? '?key=' + encodeURIComponent(key) : ''),
-      )
-      const [row] = Object.values(data.data) as { address: { balance: number } }[]
-      return num(row.address.balance)
-    })
+    for (const key of keys.Blockchair ? [keys.Blockchair.key, undefined] : [undefined])
+      readers.push(async () => {
+        const data = await request(
+          'https://api.blockchair.com/' +
+            chain +
+            '/dashboards/address/' +
+            a +
+            (key ? '?key=' + encodeURIComponent(key) : ''),
+        )
+        const [row] = Object.values(data.data) as { address: { balance: number } }[]
+        return num(row.address.balance)
+      })
   const ticker = blockbooks[id]
   const nodes = ['blockbook.' + ticker + '.zelcore.io']
   if (['bch', 'ltc', 'doge', 'zec'].includes(ticker)) nodes.push(ticker + '1.trezor.io')
@@ -92,6 +92,14 @@ async function cardano(address: string) {
   p.protocol = 'Cardano'
   p.category = 'Delegated'
   p.name = stripAddress(pool)
+  p.validator = pool
+  const metadata = post('https://api.koios.rest/api/v1/pool_info', { _pool_bech32_ids: [pool] })
+    .then((rows) => {
+      const info = rows?.find((v: { pool_id_bech32: string }) => v.pool_id_bech32 === pool)
+      const label = info?.meta_json?.name ?? info?.ticker
+      if (label) p.poolName = String(label).slice(0, 100)
+    })
+    .catch(() => {})
   if (row.rewards != null) {
     p.earned = num(row.rewards) / 1e6
     p.earnedSource = 'reported'
@@ -113,6 +121,7 @@ async function cardano(address: string) {
       p.apySource = 'Average annualized pool return over ' + rates.length + ' recent Cardano epochs'
     }
   } catch {}
+  await metadata
   return p
 }
 

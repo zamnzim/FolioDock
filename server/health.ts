@@ -1,0 +1,97 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import type { Health, Provider } from '../shared/model.ts'
+
+// Scope diagnostics to this refresh, even when accounts and providers run in parallel.
+// Never keep URLs, credentials, response bodies or exception strings.
+const scope = new AsyncLocalStorage<Health>()
+export async function monitor<T>(state: { health?: Health }, run: () => Promise<T>) {
+  const current: Health = {}
+  try {
+    return await scope.run(current, run)
+  } finally {
+    state.health = { ...state.health, ...current }
+  }
+}
+const hosts: Record<string, string> = {
+  'api.etherscan.io': 'Etherscan',
+  'api.blockscout.com': 'Blockscout',
+  'api.blockchair.com': 'Blockchair',
+  'api.zerion.io': 'Zerion',
+  'pro-openapi.debank.com': 'DeBank',
+  'mainnet.helius-rpc.com': 'Helius',
+  'api.vybenetwork.xyz': 'Vybe',
+  'api.jup.ag': 'Jupiter',
+  'api.coingecko.com': 'CoinGecko',
+  'api.nearblocks.io': 'NearBlocks',
+  'pro-api.llama.fi': 'DefiLlama Pro',
+  'coins.llama.fi': 'DefiLlama',
+  'api.opensea.io': 'OpenSea',
+  'beaconcha.in': 'Beaconcha.in',
+  'min-api.cryptocompare.com': 'CryptoCompare',
+  'api.monerium.app': 'Monerium',
+  'api.stakewiz.com': 'Stakewiz',
+  'validators-api.marinade.finance': 'Marinade',
+  'api-mainnet.magiceden.dev': 'Magic Eden',
+  'api.kamino.finance': 'Kamino',
+  'api.dexscreener.com': 'DEX Screener',
+  'api.xstocks.fi': 'xStocks',
+  'api.fastnear.com': 'FastNEAR',
+}
+export function source(url: string) {
+  const { hostname, pathname } = new URL(url)
+  if (hostname === 'api.kraken.com') return pathname.includes('/private/') ? 'Kraken' : 'Kraken prices'
+  if (hostname === 'api.coinbase.com')
+    return pathname.includes('/brokerage/') ? 'Coinbase' : 'Coinbase prices'
+  return hosts[hostname] ?? hostname
+}
+export function report(name: string, reason?: string) {
+  const health = scope.getStore()
+  if (!health) return
+  const row = (health[name] ??= { checked: Date.now() })
+  if (reason) row.error ??= reason
+  else row.success = true
+}
+export async function checked<T>(name: Provider, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (e) {
+    report(name, 'Invalid or incomplete response')
+    throw e
+  }
+}
+export function responseProblem(name: string, data: any): string | undefined {
+  if (
+    (data.error && (!Array.isArray(data.error) || data.error.length)) ||
+    data.Err?.message ||
+    data.Response === 'Error' ||
+    data.errors?.length ||
+    (name === 'Etherscan' && data.status !== '1')
+  ) {
+    // Convert known business errors to neutral, fixed labels.
+    const message = JSON.stringify(data).slice(0, 500)
+    if (/rate.limit|too many|quota/i.test(message)) return 'Rate limit reached'
+    if (/invalid.*key|unauthori|denied|permission|forbidden/i.test(message))
+      return 'Access denied. Check key and plan'
+    return 'Provider rejected the request'
+  }
+  if (
+    (name === 'NearBlocks' && !Array.isArray(data) && data.data == null) ||
+    (name === 'Blockchair' && !data.data) ||
+    (name === 'Stakewiz' && !Array.isArray(data)) ||
+    (name === 'Marinade' && !Array.isArray(data.validators)) ||
+    (name === 'Magic Eden' && !Array.isArray(data) && !('floorPrice' in data))
+  )
+    return 'Incomplete response'
+  if (
+    (name === 'Coinbase' && !Array.isArray(data.accounts)) ||
+    (name === 'Kraken' && !data.result) ||
+    (name === 'Helius' && data.result == null) ||
+    (name === 'Zerion' && !Array.isArray(data.data)) ||
+    (name === 'Vybe' && !Array.isArray(data.data?.portfolio ?? data.portfolio)) ||
+    (name === 'DeBank' && !Array.isArray(data)) ||
+    (name.startsWith('DefiLlama') && (!data.coins || typeof data.coins !== 'object')) ||
+    (name === 'OpenSea' && !Array.isArray(data.nfts) && !data.total) ||
+    (name === 'Beaconcha.in' && !Array.isArray(data.data) && !data.data?.data_freshness)
+  )
+    return 'Incomplete response'
+}

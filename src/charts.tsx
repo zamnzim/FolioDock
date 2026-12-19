@@ -17,6 +17,8 @@ import {
   value,
   day,
   dailyPnL,
+  inTotal,
+  historyValue,
 } from '../shared/model.ts'
 import { money, percent } from './format.ts'
 
@@ -245,7 +247,9 @@ export function Balance({
   hidden,
   toggle,
   section,
+  includeNfts = false,
 }: {
+  includeNfts?: boolean
   accounts: Account[]
   history: Snapshot[]
   hidden: boolean
@@ -254,7 +258,9 @@ export function Balance({
 }) {
   const [period, setPeriod] = useState(2)
   const days = periods[period][1]
-  const ps = accounts.flatMap((a) => a.positions).filter((p) => !section || positionKind(p) === section)
+  const ps = accounts
+    .flatMap((a) => a.positions)
+    .filter((p) => (section ? positionKind(p) === section : inTotal(p, includeNfts)))
   const amount = sum(ps)
   const { delta, base, covered } = dailyPnL(ps)
   const points: Point[] = []
@@ -265,7 +271,13 @@ export function Balance({
     if (section && !p.staking) continue
     const balances = section ? p[section]! : p.values
     if (accounts.some((a) => Object.hasOwn(balances, a.id)))
-      points.push({ at: p.at, balance: accounts.reduce((n, a) => n + (balances[a.id] ?? 0), 0) })
+      points.push({
+        at: p.at,
+        balance: accounts.reduce(
+          (n, a) => n + (section ? (balances[a.id] ?? 0) : historyValue(p, a.id, includeNfts)),
+          0,
+        ),
+      })
   }
   const [dollars, cents] = money(amount).split('.')
   const rangeLabel =
@@ -346,7 +358,9 @@ export function Allocation({
   accounts,
   hidden,
   section,
+  includeNfts = false,
 }: {
+  includeNfts?: boolean
   accounts: Account[]
   hidden: boolean
   section?: Section
@@ -356,7 +370,7 @@ export function Allocation({
   const groups = new Map<string, number>()
   for (const a of accounts)
     for (const p of a.positions) {
-      if ((section && positionKind(p) !== section) || value(p) <= 0) continue
+      if (!inTotal(p, includeNfts) || (section && positionKind(p) !== section) || value(p) <= 0) continue
       const label =
         mode === 'Account'
           ? a.name

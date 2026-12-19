@@ -1,4 +1,8 @@
-import { solanaYield } from './yields.ts'
+import { classify, chainId } from './extra.ts'
+import { heliusItem } from './nfts.ts'
+import { scout } from './scout.ts'
+import { checked } from './health.ts'
+import { solanaYield, solanaNames } from './yields.ts'
 import { combinePools, depositDetails, pair, poolValue, type Leg } from './pools.ts'
 import { stocks, stockLogo } from './tokens.ts'
 import {
@@ -71,6 +75,7 @@ export async function zerion(n: Network, address: string, key: string) {
         protocol,
         category,
         staking: /^(nft_)?staked$/.test(x.protocol_module) || undefined,
+        poolName: x.pool_name || x.validator_name || x.application_metadata?.name || x.protocol || undefined,
         apy: x.apy == null ? undefined : num(x.apy),
         contract: impl?.address || undefined,
       },
@@ -91,8 +96,13 @@ async function evmCoin(n: Network, address: string, keys: Keys, warnings: string
       tag: 'latest',
       apikey: keys.Etherscan.key,
     })
-    const r = await request('https://api.etherscan.io/v2/api?' + q).catch(() => null)
-    if (r?.status === '1' && typeof r.result === 'string' && /^\d+$/.test(r.result)) raw = num(r.result)
+    const r = await checked('Etherscan', async () => {
+      const data = await request('https://api.etherscan.io/v2/api?' + q)
+      if (typeof data.result !== 'string' || !/^\d+$/.test(data.result))
+        throw new ProviderError('Invalid balance.')
+      return data
+    }).catch(() => null)
+    if (r) raw = num(r.result)
     else warnings.push('Etherscan could not read ' + n.name + '. Check your plan and key.')
   }
   if (raw === undefined) {
@@ -102,7 +112,9 @@ async function evmCoin(n: Network, address: string, keys: Keys, warnings: string
         throw new ProviderError('Invalid RPC balance.')
       return num(result)
     })
-    const explorer = blockscout[n.chain]
+    if (keys.Blockscout)
+      readers.unshift(() => scout(n.chain!, enc(address), keys, (d) => num(d.coin_balance)))
+    const explorer = !keys.Blockscout && blockscout[n.chain]
     if (explorer)
       readers.push(async () => {
         const data = await request('https://' + explorer + '/api/v2/addresses/' + enc(address))
@@ -115,11 +127,11 @@ async function evmCoin(n: Network, address: string, keys: Keys, warnings: string
 
 // Blockscout reports contract-specific quotes. Never assign a price or identity
 // from a ticker supplied by an arbitrary token contract.
-async function explorerTokens(n: Network, address: string, host: string): Promise<Position[]> {
-  const rows = await request('https://' + host + '/api/v2/addresses/' + enc(address) + '/token-balances', {
-    signal: AbortSignal.timeout(4500),
+async function explorerTokens(n: Network, address: string, keys: Keys): Promise<Position[]> {
+  const rows = await scout(n.chain!, enc(address) + '/token-balances', keys, (data) => {
+    if (!Array.isArray(data)) throw new ProviderError('Incomplete explorer response.')
+    return data
   })
-  if (!Array.isArray(rows)) throw new ProviderError('Incomplete explorer response.')
   const tokens = new Map<string, Position>()
   for (const row of rows) {
     const token = row?.token
@@ -139,22 +151,24 @@ async function explorerTokens(n: Network, address: string, host: string): Promis
       token.decimals === '' ||
       !Number.isInteger(decimals) ||
       decimals < 0 ||
-      decimals > 36 ||
-      !(price > 0)
+      decimals > 36
     )
       continue
     const quantity = Number(row.value) / 10 ** decimals
     if (!(quantity > 0) || !Number.isFinite(quantity * price)) continue
     const symbol = String(token.symbol || stripAddress(contract)).slice(0, 32)
-    tokens.set(contract, {
+    const candidate: Position = {
       id: n.id + '-erc20-' + contract,
       chain: n.name,
       symbol,
       name: String(token.name || symbol).slice(0, 100),
       contract,
       quantity,
-      price,
-    })
+      price: price > 0 ? price : null,
+    }
+    classify(candidate)
+    // A known issuer can quote an xStock even when the explorer has no price.
+    if (candidate.price != null || candidate.assetClass === 'stock') tokens.set(contract, candidate)
   }
   return [...tokens.values()]
 }
@@ -166,13 +180,29 @@ export async function evm(
   warnings: string[],
   previous: Position[] = [],
 ) {
-  if (n.id === 'evm' && keys.DeBank) return debank(address, keys.DeBank.key)
-  if (keys.Zerion) return zerion(n, address, keys.Zerion.key)
+  let failedIndex = false
+  if (n.id === 'evm' && keys.DeBank)
+    try {
+      return await checked('DeBank', () => debank(address, keys.DeBank!.key))
+    } catch {
+      warnings.push('DeBank failed. Trying ' + (keys.Zerion ? 'Zerion.' : 'public explorers.'))
+      failedIndex = true
+    }
+  if (keys.Zerion)
+    try {
+      return await checked('Zerion', () => zerion(n, address, keys.Zerion!.key))
+    } catch {
+      warnings.push('Zerion failed. Trying chain explorers and RPCs.')
+      failedIndex = true
+    }
   const chains =
     n.id === 'evm'
       ? [1, 8453, 42161, 10, 137, 56, 43114].map((chain) => networks.find((x) => x.chain === chain)!)
       : [n]
-  const positions: Position[] = []
+  const positions: Position[] = failedIndex
+    ? previous.filter((p) => !p.manual && p.protocol && p.protocol !== 'Beaconcha.in')
+    : []
+  if (positions.length) warnings.push('Showing previous protocol positions until the indexer recovers.')
   // Collect independently so a temporary network outage does not erase balances.
   const results = await Promise.allSettled(
     chains.map(async (c, i) => {
@@ -185,29 +215,36 @@ export async function evm(
   results.forEach((result, i) => {
     if (result.status === 'fulfilled') positions.push(result.value)
     else {
-      const old = previous.filter((p) => !p.manual && p.chain === chains[i].name)
+      const old = previous.filter(
+        (p) => !p.manual && !p.protocol && !p.contract && chainId(p.chain) === chains[i].chain,
+      )
       positions.push(...old)
       warnings.push(
         chains[i].name + ' could not be loaded.' + (old.length ? ' Showing previous balances.' : ''),
       )
     }
   })
-  // Keep the aggregate wallet at seven native lookups. Per-chain wallets can
-  // additionally use a public token index without querying every chain's index.
-  const host = n.chain && blockscout[n.chain]
-  if (host) {
-    try {
-      positions.push(...(await explorerTokens(n, address, host)))
-    } catch {
-      const saved = previous.filter((p) => !p.manual && p.contract && p.id.startsWith(n.id + '-erc20-'))
-      positions.push(...saved)
-      warnings.push(
-        n.name +
-          ' token explorer unavailable. ' +
-          (saved.length ? 'Showing previous token balances.' : 'Only the native balance was checked.'),
-      )
-    }
-  }
+  const tokenChains = chains.filter(
+    (c) => c.chain && (keys.Blockscout || ((n.id !== 'evm' || failedIndex) && blockscout[c.chain])),
+  )
+  await Promise.all(
+    tokenChains.map(async (c) => {
+      try {
+        positions.push(...(await explorerTokens(c, address, keys)))
+      } catch {
+        const saved = previous.filter(
+          (p) =>
+            !p.manual && !p.protocol && p.assetClass !== 'nft' && p.contract && chainId(p.chain) === c.chain,
+        )
+        positions.push(...saved)
+        warnings.push(
+          c.name +
+            ' token explorer unavailable. ' +
+            (saved.length ? 'Showing previous token balances.' : 'Only the native balance was checked.'),
+        )
+      }
+    }),
+  )
   return positions
 }
 
@@ -229,7 +266,10 @@ function spl(id: string, mint: string, amount: unknown, symbol?: string, name?: 
     known?.[1] || name || stripAddress(mint),
   )
   if (!known || stock) delete token.coinId
-  if (stock) token.logo = stockLogo(stock[0])
+  if (stock) {
+    token.logo = stockLogo(stock[0])
+    token.assetClass = 'stock'
+  }
   return { ...token, id, price: price != null && num(price) > 0 ? num(price) : null, contract: mint }
 }
 async function solTokens(address: string, url: string, helius: boolean) {
@@ -245,6 +285,11 @@ async function solTokens(address: string, url: string, helius: boolean) {
         displayOptions: { showFungible: true },
       })
       for (const item of r.items) {
+        const nft = heliusItem(item)
+        if (nft) {
+          positions.push(nft)
+          continue
+        }
         const t = item.token_info
         if (!t?.balance || !['FungibleToken', 'FungibleAsset'].includes(item.interface)) continue
         const asset = spl(
@@ -300,6 +345,7 @@ export async function vybe(address: string, key: string) {
       protocol,
       category: label,
       staking: /^(stake|staking|staked)$/i.test(p.type) || undefined,
+      poolName: p.data?.validator?.name || p.data?.poolName || p.name || undefined,
       aggregate: true,
       chain: 'Solana',
       name: p.name || label,
@@ -319,12 +365,23 @@ async function solana(address: string, keys: Keys, warnings: string[], previous:
   const positions = await firstAvailable(
     'Solana tokens',
     urls.map((url) => async () => {
-      const rows = await solTokens(address, url, url === helius)
+      const rows = await (url === helius
+        ? checked('Helius', () => solTokens(address, url, true))
+        : solTokens(address, url, false))
       if (helius && url !== helius) warnings.push('Helius unavailable. Using public Solana RPC.')
       return rows
     }),
   )
-  if (keys.Vybe) return [...positions, ...(await vybe(address, keys.Vybe.key))]
+  let indexed: Position[] | undefined
+  if (keys.Vybe)
+    try {
+      indexed = await checked('Vybe', () => vybe(address, keys.Vybe!.key))
+    } catch {
+      warnings.push('Vybe failed. Retrying with Solana stake accounts and Kamino.')
+    }
+  const native = (p: Position) =>
+    /^solana([ _-]?(stake|staking))?$/i.test(p.protocol ?? '') &&
+    (p.staking || /stak/i.test(p.category ?? ''))
   // The stake program stores the withdrawal authority at offset 44.
   try {
     const staked = await firstAvailable(
@@ -344,14 +401,25 @@ async function solana(address: string, keys: Keys, warnings: string[], previous:
     const stakes: Position[] = []
     for (const r of staked) {
       const p = coin('SOL', num(r.account.lamports) / 1e9, 'Solana', 'Solana stake account')
-      stakes.push({ ...p, id: r.pubkey, protocol: 'Solana', category: 'Staking' })
+      const vote = r.account.data?.parsed?.info?.stake?.delegation?.voter
+      stakes.push({
+        ...p,
+        id: r.pubkey,
+        protocol: 'Solana',
+        category: 'Staking',
+        validator: typeof vote === 'string' ? vote : undefined,
+      })
     }
     await solanaYield(stakes, previous, urls).catch(() => {})
+    await solanaNames(stakes, previous)
+    if (indexed && stakes.length) indexed = indexed.filter((p) => !native(p))
     positions.push(...stakes)
   } catch {
-    positions.push(...previous.filter((p) => !p.manual && p.protocol === 'Solana'))
+    if (!indexed?.some(native))
+      positions.push(...previous.filter((p) => !p.manual && p.protocol === 'Solana'))
     warnings.push('Stake accounts unavailable. Any previous stake balances are stale.')
   }
+  if (indexed) return [...positions, ...indexed]
   try {
     const k = await kamino(address, warnings)
     return [...positions.filter((p) => !p.contract || !k.receipts.has(p.contract)), ...k.positions]
@@ -472,6 +540,7 @@ export async function debank(address: string, key: string) {
         protocol: protocol.name || protocol.id,
         symbol,
         category: p.name,
+        poolName: p.pool?.name || p.detail?.pool_name || p.detail?.description || protocol.name,
         quantity: amount ?? 1,
         aggregate: amount == null,
         pool,

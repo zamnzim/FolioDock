@@ -8,11 +8,74 @@ import {
 } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Account, type Snapshot, day, snapshot, assetKey, stripAddress } from '../shared/model.ts'
+import {
+  type Account,
+  type Snapshot,
+  day,
+  snapshot,
+  assetKey,
+  stripAddress,
+  assetTotals,
+  positionKind,
+  meetsMinimum,
+} from '../shared/model.ts'
 import { coinbase, kraken, prices, ProviderError, type Keys } from './providers.ts'
+import { monitor, checked } from './health.ts'
+import type { Health, Position } from '../shared/model.ts'
+import { supplement, classify } from './extra.ts'
 import { wallet } from './wallets.ts'
 
-export type State = { accounts: Account[]; keys: Keys; history: Snapshot[]; interval: number }
+export type State = {
+  minimumUsd?: number
+  includeNfts?: boolean
+  health?: Health
+  accounts: Account[]
+  keys: Keys
+  history: Snapshot[]
+  interval: number
+}
+// Filtering is a view of the saved portfolio. It never deletes a holding or
+// changes the balance used by the next sync or by reward tracking.
+export function portfolioView(s: State) {
+  const min = s.minimumUsd ?? 0
+  const totals = assetTotals(s.accounts)
+  const accounts = !min
+    ? s.accounts
+    : s.accounts.map((a) => {
+        const positions: Position[] = [],
+          hiddenManual: Position[] = []
+        for (const p of a.positions) {
+          if (positionKind(p) !== 'asset' || meetsMinimum(totals.get(assetKey(p))!, min)) positions.push(p)
+          else if (p.manual) hiddenManual.push(p)
+        }
+        return { ...a, positions, hiddenManual }
+      })
+  const history = s.history.map(({ components, ...point }) => {
+    if (!min) return point
+    // Pre-upgrade points lack per-asset amounts. Keep their independent staking
+    // and DeFi series without mixing unfiltered totals into the portfolio chart.
+    const values: Record<string, number> = {},
+      nfts: Record<string, number> = {}
+    for (const [id, parts] of Object.entries(components ?? {})) {
+      values[id] = (point.defi[id] ?? 0) + (point.staking?.[id] ?? 0)
+      nfts[id] = 0
+      for (const [amount, total, nft] of parts) {
+        if (!meetsMinimum(total, min)) continue
+        if (nft) nfts[id] += amount
+        else values[id] += amount
+      }
+    }
+    return { ...point, values, nfts }
+  })
+  return {
+    ...s,
+    accounts,
+    history,
+    keys: Object.keys(s.keys),
+    minimumUsd: min,
+    includeNfts: s.includeNfts ?? false,
+  }
+}
 export function openStore(dir: string, password?: string) {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const file = join(dir, 'portfolio.enc'),
@@ -41,6 +104,7 @@ export function openStore(dir: string, password?: string) {
       throw new Error('Failed to unlock portfolio. Check the original password and volume.')
     }
   }
+  for (const a of state.accounts) for (const p of a.positions) classify(p)
   function save(next: State) {
     const iv = randomBytes(12),
       cipher = createCipheriv('aes-256-gcm', key, iv)
@@ -68,6 +132,9 @@ export function record(s: State, now = Date.now()) {
 }
 
 export async function refresh(s: State, only?: string) {
+  return monitor(s, () => syncAccounts(s, only))
+}
+async function syncAccounts(s: State, only?: string) {
   const selected = s.accounts.filter((a) => !only || a.id === only)
   const previous = new Map(selected.map((a) => [a.id, a.positions]))
   const fresh = new Set<Account>()
@@ -77,13 +144,14 @@ export async function refresh(s: State, only?: string) {
     try {
       const key = a.exchange && s.keys[a.exchange]
       if (a.exchange && !key) throw new ProviderError('Add a ' + a.exchange + ' key to resume syncing.')
-      const positions = a.manualOnly
+      let positions = a.manualOnly
         ? []
         : a.exchange === 'Coinbase'
-          ? await coinbase(key!)
+          ? await checked('Coinbase', () => coinbase(key!))
           : a.exchange === 'Kraken'
-            ? await kraken(key!)
+            ? await checked('Kraken', () => kraken(key!))
             : await wallet(a, s.keys, warnings)
+      if (!a.exchange && !a.manualOnly) positions = await supplement(a, s.keys, positions, warnings)
       a.positions = [...positions.filter((p) => p.quantity !== 0), ...a.positions.filter((p) => p.manual)]
       a.warnings = warnings
       a.updated = Date.now()
@@ -105,12 +173,16 @@ export async function refresh(s: State, only?: string) {
     for (const p of a.positions) {
       const saved = old.get(p.id)
       if (saved && p.contract && p.contract === saved.contract && p.chain === saved.chain) {
-        p.logo ??= saved.logo
+        if (!p.logo) {
+          p.logo = saved.logo
+          p.artUrl = saved.artUrl
+        }
         if (p.symbol === stripAddress(p.contract)) p.symbol = saved.symbol
         if (p.name === stripAddress(p.contract)) p.name = saved.name
       }
       if (
         p.price === null &&
+        p.assetClass !== 'nft' &&
         p.rawQuantity == null &&
         (!p.protocol || p.coinId) &&
         saved?.price != null &&
@@ -130,7 +202,7 @@ export async function refresh(s: State, only?: string) {
       )
     if (a.positions.some((p) => p.partialPool))
       a.warnings.push('Some pool values include only the tokens with available prices.')
-    const unknown = a.positions.filter((p) => p.price == null).length
+    const unknown = a.positions.filter((p) => p.price == null && p.assetClass !== 'nft').length
     if (unknown)
       a.warnings.push(unknown + ' unpriced holding' + (unknown > 1 ? 's' : '') + ' excluded from totals.')
     const yesterday = s.history.find((p) => p.at >= Date.now() - day && p.at < Date.now() - day + 3600000)

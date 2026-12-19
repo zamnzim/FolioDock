@@ -48,6 +48,12 @@ function KeyIcon({ id }: { id: Provider }) {
     Jupiter: '#94e2b4',
     NearBlocks: '#b4c7ff',
     Blockchair: '#facf65',
+    Blockscout: '#85daa0',
+    CryptoCompare: '#4ea2ff',
+    'Beaconcha.in': '#f2ac6b',
+    OpenSea: '#66aff9',
+    Monerium: '#a691ff',
+    'DefiLlama Pro': '#62c0ff',
   }
   const color = colors[id]
   return (
@@ -58,7 +64,20 @@ function KeyIcon({ id }: { id: Provider }) {
 }
 
 export function KeysPage() {
-  const { data, open } = useUI()
+  const { data, open, save, notify } = useUI()
+  const health = data.health ?? {}
+  const otherNames = [
+    ...new Set(['DefiLlama', ...Object.keys(health).filter((name) => !providers.some((p) => p === name))]),
+  ]
+  function status(name: string) {
+    const state = health[name]
+    if (!state) return <small className="api-result">Not checked yet</small>
+    return (
+      <small className={'api-result ' + (state.error ? 'warning' : 'up')}>
+        {state.error ?? 'Responding'} · {ago(state.checked)}
+      </small>
+    )
+  }
   return (
     <>
       <div className="management-intro">
@@ -68,6 +87,31 @@ export function KeysPage() {
           DefiLlama and DEX Screener need no setup.
         </p>
       </div>
+      <section className="panel health-panel">
+        <div className="row-between">
+          <h2>API status</h2>
+          <button
+            className="secondary"
+            disabled={data.busy || !data.keys.length}
+            onClick={() => save('keys/check', {}, 'Checking saved keys').catch((e) => notify(e.message))}
+          >
+            <ShieldCheck size={16} />
+            {data.busy ? 'Checking…' : 'Test saved keys'}
+          </button>
+        </div>
+        <p>
+          Shows the latest checks, including failed requests that used a fallback. Tests use read-only
+          requests and may consume provider credits.
+        </p>
+        {Object.entries(health)
+          .filter(([, s]) => s.error)
+          .map(([name, s]) => (
+            <div className="health-error" key={name}>
+              <TriangleAlert size={14} />
+              <b>{name}</b> {s.error}
+            </div>
+          ))}
+      </section>
       {['Exchanges', 'Wallets & market data'].map((section, i) => (
         <section className="panel integrations" key={section}>
           <h2>{section}</h2>
@@ -82,6 +126,7 @@ export function KeysPage() {
                     <div>
                       <h3>{id}</h3>
                       <small>{keyInfo[id].detail}</small>
+                      {(saved || health[id]) && status(id)}
                     </div>
                   </div>
                   <div className="actions">
@@ -114,6 +159,20 @@ export function KeysPage() {
             })}
         </section>
       ))}
+      <section className="panel integrations">
+        <h2>Public connections</h2>
+        {otherNames.map((name) => (
+          <div key={name} className="integration row-between">
+            <div>
+              <h3>{name}</h3>
+              <small>
+                {name === 'DefiLlama' ? 'Free USD quotes by coin or contract · Automatic' : 'Automatic'}
+              </small>
+            </div>
+            {status(name)}
+          </div>
+        ))}
+      </section>
     </>
   )
 }
@@ -224,6 +283,7 @@ function AddWallet() {
             address: f.get('address'),
             network: id,
             manualOnly: f.has('manual'),
+            validatorIds: validatorInput(f),
             bitcoinType: isXpub ? f.get('bitcoinType') : undefined,
           },
           (accounts) => {
@@ -310,6 +370,7 @@ function AddWallet() {
               required
             />
           </label>
+          {(chosen.chain === 1 || id === 'evm') && <ValidatorField />}
           {isXpub && (
             <label>
               Bitcoin address type
@@ -403,6 +464,27 @@ function AddExchange({ initial }: { initial?: Exchange }) {
   )
 }
 
+function validatorInput(f: FormData) {
+  if (!f.has('validatorIds')) return undefined
+  const text = String(f.get('validatorIds')).trim()
+  return text ? text.split(/[,\s]+/).map((v) => (/^\d+$/.test(v) ? Number(v) : null)) : []
+}
+function ValidatorField({ ids }: { ids?: number[] }) {
+  return (
+    <label>
+      Ethereum validator indices · optional
+      <input
+        name="validatorIds"
+        placeholder="e.g. 1234, 5678"
+        defaultValue={ids?.join(', ')}
+        maxLength={650}
+      />
+      <small>
+        Only include your own validators. FolioDock checks their withdrawal address before counting ETH.
+      </small>
+    </label>
+  )
+}
 function KeyForm({ provider, connect }: { provider: Provider; connect?: boolean }) {
   const { open } = useUI()
   const { submit, form, button } = useForm()
@@ -424,7 +506,11 @@ function KeyForm({ provider, connect }: { provider: Provider; connect?: boolean 
         Open {provider} <ArrowUpRight size={16} />
       </a>
       <label>
-        {provider === 'Coinbase' ? 'API key name' : 'API key'}
+        {provider === 'Coinbase'
+          ? 'API key name'
+          : provider === 'Monerium'
+            ? 'Client ID or access token'
+            : 'API key'}
         <input
           required
           name="key"
@@ -444,6 +530,12 @@ function KeyForm({ provider, connect }: { provider: Provider; connect?: boolean 
             spellCheck={false}
             rows={4}
           />
+        </label>
+      )}
+      {provider === 'Monerium' && (
+        <label>
+          Client secret · leave blank for access token
+          <input name="secret" type="password" autoComplete="new-password" />
         </label>
       )}
       {provider === 'Kraken' && (
@@ -469,7 +561,9 @@ function KeyForm({ provider, connect }: { provider: Provider; connect?: boolean 
 
 function Manual({ a, p }: { a: Account; p?: Position }) {
   const { form, button, submit } = useForm()
-  const [kind, set] = useState<string>(p ? positionKind(p) : 'asset')
+  const [kind, set] = useState<string>(
+    p ? (positionKind(p) === 'asset' ? (p.assetClass ?? 'token') : positionKind(p)) : 'token',
+  )
   const [remove, confirm] = useState(false)
   return (
     <form
@@ -482,6 +576,8 @@ function Manual({ a, p }: { a: Account; p?: Position }) {
                 account: a.id,
                 id: p?.id,
                 symbol: f.get('symbol'),
+                assetClass: ['token', 'nft', 'stock'].includes(kind) ? kind : undefined,
+                poolName: kind === 'staking' ? f.get('protocol') : undefined,
                 quantity: Number(f.get('quantity')),
                 price: Number(f.get('price')),
                 protocol: f.get('protocol') || undefined,
@@ -504,7 +600,9 @@ function Manual({ a, p }: { a: Account; p?: Position }) {
           <label>
             Type
             <select value={kind} onChange={(e) => set(e.target.value)}>
-              <option value="asset">Coin or token</option>
+              <option value="token">Coin or token</option>
+              <option value="stock">Stock</option>
+              <option value="nft">NFT</option>
               <option value="defi">DeFi position</option>
               <option value="staking">Staking</option>
             </select>
@@ -513,7 +611,7 @@ function Manual({ a, p }: { a: Account; p?: Position }) {
             Asset or pair
             <input name="symbol" required defaultValue={p?.symbol} placeholder="e.g. ETH" maxLength={32} />
           </label>
-          {kind !== 'asset' && (
+          {(kind === 'defi' || kind === 'staking') && (
             <div className="fields">
               <label>
                 {kind === 'staking' ? 'Validator or provider' : 'Protocol'}
@@ -551,7 +649,7 @@ function Manual({ a, p }: { a: Account; p?: Position }) {
               <input type="number" step="any" min={0} name="price" defaultValue={p?.price ?? ''} required />
             </label>
           </div>
-          {kind !== 'asset' && (
+          {(kind === 'defi' || kind === 'staking') && (
             <label>
               APY (%) · optional
               <input type="number" step="any" name="apy" defaultValue={p?.apy} />
@@ -665,7 +763,16 @@ function Content({ m }: { m: Modal }) {
       return (
         <form
           onSubmit={form((f) =>
-            submit('settings', { interval: Number(f.get('interval')) }, undefined, 'Settings saved'),
+            submit(
+              'settings',
+              {
+                interval: Number(f.get('interval')),
+                includeNfts: f.has('includeNfts'),
+                minimumUsd: Number(f.get('minimumUsd')),
+              },
+              undefined,
+              'Settings saved',
+            ),
           )}
         >
           <label>
@@ -678,6 +785,32 @@ function Content({ m }: { m: Modal }) {
               ))}
             </select>
           </label>
+          <label>
+            Minimum asset value (USD)
+            <input
+              type="number"
+              step="any"
+              min="0"
+              max="1000000000000000"
+              inputMode="decimal"
+              name="minimumUsd"
+              defaultValue={data.minimumUsd ?? 0}
+              placeholder="0.10"
+            />
+          </label>
+          <p className="hint">
+            Hide smaller holdings and unpriced assets from Assets, totals and movers. Each asset is combined
+            across accounts. Staking, DeFi and debts stay visible. Enter 0 to restore all holdings and older
+            chart history.
+          </p>
+          <label className="check">
+            <input type="checkbox" name="includeNfts" defaultChecked={data.includeNfts} /> Include NFT values
+            in portfolio totals
+          </label>
+          <p className="hint">
+            Uses collection floor estimates or manual prices for wallet totals, allocation and history. A
+            positive minimum hides unpriced NFTs.
+          </p>
           <p>
             New snapshots build your balance history. Frequent refreshes may use more provider credits. Values
             are shown in USD.
@@ -798,7 +931,7 @@ function Content({ m }: { m: Modal }) {
           onSubmit={form((f) =>
             submit(
               'accounts/rename',
-              { id: m.account.id, name: f.get('name') },
+              { id: m.account.id, name: f.get('name'), validatorIds: validatorInput(f) },
               undefined,
               'Account renamed',
             ),
@@ -808,6 +941,9 @@ function Content({ m }: { m: Modal }) {
             Account name
             <input name="name" required defaultValue={m.account.name} maxLength={60} />
           </label>
+          {(network(m.account.network)?.chain === 1 || m.account.network === 'evm') && (
+            <ValidatorField ids={m.account.validatorIds} />
+          )}
           {button('Save changes')}
         </form>
       )
@@ -845,6 +981,12 @@ function Content({ m }: { m: Modal }) {
               }
             />
           ))}
+          {a.assetClass === 'nft' && (
+            <small>
+              {a.collection || a.name} ·{' '}
+              {data.includeNfts ? 'Included when priced' : 'Excluded from portfolio totals'}
+            </small>
+          )}
           {a.priceSource && <small>Price from {a.priceSource}</small>}
           {a.entries[0]?.p.contract && <code>{a.entries[0].p.contract}</code>}
         </div>
@@ -870,6 +1012,13 @@ function Content({ m }: { m: Modal }) {
           </p>
           {positionKind(p) === 'staking' && (
             <>
+              {(p.poolName || p.validator) && (
+                <div>
+                  <small>Staking pool or validator</small>
+                  <b>{p.poolName ?? 'Name unavailable'}</b>
+                  {p.validator && <code>{p.validator}</code>}
+                </div>
+              )}
               <div className="stake-detail">
                 <div>
                   <small>Total earned</small>
@@ -921,6 +1070,17 @@ function Content({ m }: { m: Modal }) {
     case 'notices':
       return (
         <div className="options">
+          {Object.entries(data.health ?? {})
+            .filter(([, state]) => state.error)
+            .map(([name, state]) => (
+              <Row
+                key={name}
+                title={name}
+                subtitle={state.error!}
+                icon={<TriangleAlert className="warning" />}
+                onClick={() => go('keys')}
+              />
+            ))}
           {data.accounts
             .filter((a) => a.warnings.length)
             .map((a) => (

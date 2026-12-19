@@ -109,6 +109,7 @@ async function nearPools(address: string, keys: Keys, previous: Position[], warn
         ...coin('NEAR', near(raw), 'NEAR', pool),
         id: 'near-' + pool + '-' + suffix,
         protocol: 'NEAR',
+        poolName: pool,
         category,
         staking: true,
       })

@@ -74,7 +74,7 @@ export const keyInfo: Record<Provider, { detail: string; hint: string; url: stri
   },
   Vybe: {
     detail: 'Solana DeFi positions',
-    hint: 'Requires the Vybe Portfolio package. Replaces native staking and Kamino with indexed Solana DeFi positions.',
+    hint: 'Requires the Vybe Portfolio package. Replaces the Kamino scan with indexed Solana DeFi. Native validator positions are checked separately.',
     url: 'https://vybenetwork.com/',
   },
   CoinGecko: {
@@ -91,6 +91,36 @@ export const keyInfo: Record<Provider, { detail: string; hint: string; url: stri
     detail: 'NEAR staking, earnings and validator yields',
     hint: 'Public requests work without a key. A NearBlocks key can increase the request limit for balance and staking lookups.',
     url: 'https://nearblocks.io/apis',
+  },
+  Blockscout: {
+    detail: 'EVM balances, tokens and NFTs',
+    hint: 'Add a Blockscout PRO key. If the gateway fails, supported chains retry through the public explorer.',
+    url: 'https://dev.blockscout.com/',
+  },
+  CryptoCompare: {
+    detail: 'USD quotes for mapped coins',
+    hint: 'Enter a CryptoCompare (CoinDesk Data) key with price access. Your plan must include the multi-price endpoint.',
+    url: 'https://developers.coindesk.com/',
+  },
+  'Beaconcha.in': {
+    detail: 'Ethereum validator balances',
+    hint: 'For Ethereum or All EVM wallets, add validator indices to your wallet for free-tier lookups. Automatic discovery by withdrawal address requires a plan that supports it.',
+    url: 'https://beaconcha.in/user/settings',
+  },
+  OpenSea: {
+    detail: 'NFT ownership and collection floors',
+    hint: 'Use an OpenSea API key to discover NFTs on supported EVM networks and estimate their values from collection floors.',
+    url: 'https://docs.opensea.io/reference/api-keys',
+  },
+  Monerium: {
+    detail: 'E-money in tracked EVM wallets',
+    hint: 'Enter your Monerium client ID and secret for the client credentials flow, or paste a bearer access token alone. Use the least privileged application available. FolioDock only reads balances.',
+    url: 'https://docs.monerium.com/api/',
+  },
+  'DefiLlama Pro': {
+    detail: 'Contract and token pricing',
+    hint: 'Use a DefiLlama API subscription key. FolioDock retries missing or failed quotes through the free endpoint without sending your key.',
+    url: 'https://defillama.com/subscription',
   },
   Blockchair: {
     detail: 'Additional UTXO chains',

@@ -14,6 +14,12 @@ export const providers = [
   'Jupiter',
   'NearBlocks',
   'Blockchair',
+  'Blockscout',
+  'CryptoCompare',
+  'Beaconcha.in',
+  'OpenSea',
+  'Monerium',
+  'DefiLlama Pro',
 ] as const
 export type Provider = (typeof providers)[number]
 export type Exchange = 'Coinbase' | 'Kraken'
@@ -98,7 +104,7 @@ export function coverage(id: string) {
   if (Object.hasOwn(cosmos, id))
     return 'Sync liquid balances, validator delegations, unbonding funds and pending native rewards through public Cosmos APIs.'
   if (id === 'solana')
-    return 'SOL and SPL via public RPC or Helius. Includes native staking and Kamino. Vybe replaces this DeFi scan when configured.'
+    return 'SOL and SPL via public RPC or Helius. Includes native staking and NFTs. Vybe or Kamino supplies DeFi positions.'
   if (id === 'evm')
     return 'Add DeBank or Zerion for multichain tokens and DeFi. Without either, sync native coins on seven major networks.'
   if (n?.chain)
@@ -121,7 +127,16 @@ export type PoolToken = {
   contract?: string
 }
 
+export type AssetClass = 'token' | 'stock' | 'nft'
 export type Position = {
+  assetClass?: AssetClass
+  tokenId?: string
+  slug?: string
+  artUrl?: string
+  collection?: string
+  floor?: { symbol: string; amount: number; source: string }
+  poolName?: string
+  validator?: string
   id: string
   symbol: string
   name: string
@@ -164,21 +179,38 @@ export type Account = {
   network: string
   address?: string
   bitcoinType?: BitcoinType
+  validatorIds?: number[]
   exchange?: Exchange
   positions: Position[]
   warnings: string[]
   updated?: number
   attempted?: number
   manualOnly?: boolean
+  hiddenManual?: Position[]
 }
 export type Snapshot = {
   at: number
   values: Record<string, number>
   defi: Record<string, number>
   staking?: Record<string, number>
+  nfts?: Record<string, number>
   prices: Record<string, number>
+  // Kept only in encrypted storage to revalue old charts when the minimum changes.
+  components?: Record<string, [number, number, boolean][]>
 }
-export type Portfolio = { accounts: Account[]; history: Snapshot[]; keys: Provider[]; interval: number }
+export type Health = Record<string, { checked: number; error?: string; success?: boolean }>
+export type Portfolio = {
+  accounts: Account[]
+  history: Snapshot[]
+  keys: Provider[]
+  interval: number
+  minimumUsd?: number
+  includeNfts?: boolean
+  health?: Health
+}
+export const inTotal = (p: Position, includeNfts = false) => includeNfts || p.assetClass !== 'nft'
+export const historyValue = (point: Snapshot, id: string, includeNfts = false) =>
+  (point.values[id] ?? 0) + (includeNfts ? (point.nfts?.[id] ?? 0) : 0)
 export const value = (p: Position) => p.quantity * (p.price ?? 0)
 export const sum = (ps: Position[]) => ps.reduce((s, p) => s + value(p), 0)
 export const stripAddress = (s: string) => (s.length > 18 ? s.slice(0, 7) + '…' + s.slice(-6) : s)
@@ -204,22 +236,45 @@ export function positionKind(p: Position): Section | 'asset' {
     return 'staking'
   return 'defi'
 }
+export function assetTotals(accounts: Account[]) {
+  const totals = new Map<string, number>()
+  for (const a of accounts)
+    for (const p of a.positions) {
+      if (positionKind(p) !== 'asset') continue
+      const key = assetKey(p)
+      totals.set(key, (totals.get(key) ?? 0) + value(p))
+    }
+  return totals
+}
+export function meetsMinimum(amount: number, minimum: number) {
+  // Retain liabilities. A one-ULP rounding error at the threshold must not hide a holding.
+  return minimum === 0 || amount < 0 || amount >= minimum || minimum - amount <= Number.EPSILON * minimum
+}
 export function snapshot(accounts: Account[], at = Date.now()): Snapshot {
   const values: Record<string, number> = {},
     defi: Record<string, number> = {},
     staking: Record<string, number> = {},
+    nfts: Record<string, number> = {},
     prices: Record<string, number> = Object.create(null)
+  const totals = assetTotals(accounts)
+  const components: NonNullable<Snapshot['components']> = {}
   for (const a of accounts) {
-    values[a.id] = sum(a.positions)
+    components[a.id] = a.positions
+      .filter((p) => positionKind(p) === 'asset' && p.price != null)
+      .map((p) => [value(p), totals.get(assetKey(p))!, p.assetClass === 'nft'])
+    values[a.id] = sum(a.positions.filter((p) => inTotal(p)))
+    nfts[a.id] = sum(a.positions.filter((p) => !inTotal(p)))
     defi[a.id] = sum(a.positions.filter((p) => positionKind(p) === 'defi'))
     staking[a.id] = sum(a.positions.filter((p) => positionKind(p) === 'staking'))
     for (const p of a.positions)
       if (p.price !== null && positionKind(p) === 'asset') prices[assetKey(p)] = p.price
   }
-  return { at, values, defi, staking, prices }
+  return { at, values, defi, staking, nfts, prices, components }
 }
 // Unverified on-chain assets must not inherit the price of a well-known ticker.
 export function assetKey(p: Position) {
+  if (p.assetClass === 'nft') return 'nft:' + JSON.stringify([p.chain, p.contract, p.tokenId ?? p.id])
+  if (p.assetClass === 'stock') return 'stock:' + (p.contract ? p.chain + ':' + p.contract : p.symbol)
   if (p.contract) return p.chain + ':' + p.contract
   return p.coinId ? 'cg:' + p.coinId : 'ticker:' + p.symbol
 }

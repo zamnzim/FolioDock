@@ -1,5 +1,5 @@
 import { stripAddress, type Position } from '../shared/model.ts'
-import { request, type Keys } from './providers.ts'
+import { coin, request, type Keys } from './providers.ts'
 import { poolValue } from './pools.ts'
 import { stocks, stockSymbols } from './tokens.ts'
 
@@ -13,8 +13,18 @@ function apply(p: Position, provider: string, price: unknown, change?: unknown) 
   }
   if (p.change == null && typeof change === 'number' && Number.isFinite(change)) p.change = change
 }
-const get = (url: string, headers: Record<string, string> = {}) =>
-  request(url, { headers, signal: AbortSignal.timeout(4500) }).catch(() => null)
+async function get(url: string, headers: Record<string, string> = {}) {
+  const read = (h: Record<string, string>) =>
+    request(url, { headers: h, signal: AbortSignal.timeout(4500) }).catch(() => null)
+  const data = await read(headers)
+  if (
+    !data &&
+    Object.keys(headers).length &&
+    ['api.coingecko.com', 'api.jup.ag'].includes(new URL(url).hostname)
+  )
+    return read({})
+  return data
+}
 function groups<T>(list: T[], size: number) {
   const result: T[][] = []
   for (let i = 0; i < list.length; i += size) result.push(list.slice(i, i + size))
@@ -22,7 +32,9 @@ function groups<T>(list: T[], size: number) {
 }
 const unique = (ids: string[]) => [...new Set(ids)]
 const isStock = (p: Position) =>
-  p.chain === 'Solana' ? stocks.has(p.contract ?? '') : p.chain === 'Kraken' && stockSymbols.has(p.symbol)
+  p.chain === 'Solana'
+    ? stocks.has(p.contract ?? '')
+    : (p.chain === 'Kraken' || p.assetClass === 'stock') && stockSymbols.has(p.symbol)
 const networkNames: Record<string, string> = {
   solana: 'solana',
   ethereum: 'ethereum',
@@ -45,6 +57,9 @@ const networkNames: Record<string, string> = {
   linea: 'linea',
   celo: 'celo',
   fantom: 'fantom',
+  gnosis: 'xdai',
+  xdai: 'xdai',
+  'gnosis chain': 'xdai',
 }
 function contractKey(p: Position) {
   if (!p.contract) return
@@ -197,24 +212,40 @@ async function gecko(ps: Position[], keys: Keys) {
     }
   }
 }
-async function llama(ps: Position[]) {
+async function cryptoCompare(ps: Position[], key: string) {
+  const candidates = ps.filter(
+    (p) => !p.contract && p.coinId && p.price == null && /^[A-Z0-9]{2,14}$/.test(p.symbol),
+  )
+  for (const symbols of groups(unique(candidates.map((p) => p.symbol)), 40)) {
+    const data = await get(
+      'https://min-api.cryptocompare.com/data/pricemulti?fsyms=' + symbols.join(',') + '&tsyms=USD',
+      { authorization: 'Apikey ' + key },
+    )
+    if (!data) break
+    for (const p of candidates) if (symbols.includes(p.symbol)) apply(p, 'CryptoCompare', data[p.symbol]?.USD)
+  }
+}
+
+async function llama(ps: Position[], key?: string) {
   const ids = new Map<Position, string>()
   for (const p of ps) {
     const id = contractKey(p) ?? (p.coinId ? 'coingecko:' + p.coinId : undefined)
     if (p.price == null && id) ids.set(p, id)
   }
   for (const batch of groups(unique([...ids.values()]), 35).slice(0, 7)) {
-    const data = await get('https://coins.llama.fi/prices/current/' + batch.join(','))
+    const data = key
+      ? await get('https://pro-api.llama.fi/coins/prices/current/' + batch.join(','), { 'x-api-key': key })
+      : await get('https://coins.llama.fi/prices/current/' + batch.join(','))
     if (!data?.coins) break
-    for (const [p, key] of ids) {
-      const item = data.coins[key]
+    for (const [p, id] of ids) {
+      const item = data.coins[id]
       if (
         !item ||
         Number(item.confidence) < 0.5 ||
         (item.timestamp && Date.now() / 1000 - item.timestamp > 86400)
       )
         continue
-      apply(p, 'DefiLlama', item.price)
+      apply(p, key ? 'DefiLlama Pro' : 'DefiLlama', item.price)
       if (p.contract && p.symbol === stripAddress(p.contract) && item.symbol)
         p.symbol = String(item.symbol).slice(0, 32)
     }
@@ -241,14 +272,20 @@ async function dex(ps: Position[]) {
 }
 
 export async function prices(positions: Position[], keys: Keys) {
-  const ps = positions.filter(
-    (p) => !p.manual && !p.pool && (!p.protocol || p.coinId || p.contract || p.chain === 'Kraken'),
+  const conversions = new Map<string, Position>()
+  for (const p of positions)
+    if (p.floor && !p.manual) conversions.set(p.floor.symbol, coin(p.floor.symbol, 1, 'Reference'))
+  const ps = [...positions, ...conversions.values()].filter(
+    (p) =>
+      !p.manual &&
+      p.assetClass !== 'nft' &&
+      !p.pool &&
+      (!p.protocol || p.coinId || p.contract || p.chain === 'Kraken'),
   )
   for (const p of ps) if (p.price === 0) p.price = null
   await jupiter(ps, keys)
   await krakenPrices(ps)
   await issuer(ps)
-  await gecko(ps, keys)
   // An LP can have an authoritative net value even if individual token quotes
   // are absent. Fill its components by contract without adding them to NAV.
   const components = positions.flatMap((p) =>
@@ -256,7 +293,12 @@ export async function prices(positions: Position[], keys: Keys) {
       .filter((t) => t.contract && t.price == null)
       .map((t) => ({ token: t, quote: { ...t, id: t.contract!, chain: p.chain, name: t.symbol } })),
   )
-  await llama([...ps, ...components.map((c) => c.quote)])
+  const targets = [...ps, ...components.map((c) => c.quote)]
+  const pro = keys['DefiLlama Pro']
+  if (pro) await llama(targets, pro.key)
+  if (keys.CryptoCompare) await cryptoCompare(ps, keys.CryptoCompare.key)
+  await gecko(ps, keys)
+  await llama(targets)
   for (const { token, quote } of components) token.price = quote.price
   for (const p of positions) {
     if (!p.pool || (p.price != null && !p.partialPool)) continue
@@ -279,6 +321,14 @@ export async function prices(positions: Position[], keys: Keys) {
     }
   }
   await dex(ps)
+  for (const p of positions)
+    if (p.floor && !p.manual) {
+      const rate = conversions.get(p.floor.symbol)?.price
+      if (rate != null) {
+        p.price = p.floor.amount * rate
+        p.priceSource = p.floor.source + ' collection floor'
+      }
+    }
   // A share quote can't value a raw Token-2022 amount without its multiplier.
   for (const p of ps)
     if (p.rawQuantity != null && p.priceSource) {

@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import {
+  Coins,
+  ChartCandlestick,
+  Images,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -25,6 +28,8 @@ import {
   type Position,
   positionKind,
   type Section,
+  type AssetClass,
+  inTotal,
   sum,
   network,
   value,
@@ -59,7 +64,7 @@ export function Empty({ title, detail, add = false }: { title: string; detail: s
 function Movers({ accounts }: { accounts: Account[] }) {
   const { data, open, go, hidden } = useUI()
   const movers = assets(accounts, data.history)
-    .filter((a) => a.change != null)
+    .filter((a) => a.assetClass !== 'nft' && a.change != null)
     .sort((a, b) => Math.abs(b.change!) - Math.abs(a.change!))
     .slice(0, 4)
   if (!movers.length) return null
@@ -100,15 +105,23 @@ function Movers({ accounts }: { accounts: Account[] }) {
 }
 
 export function Holdings({ accounts, short = false }: { accounts: Account[]; short?: boolean }) {
-  const { data, route, go, open, hidden } = useUI()
+  const { data, route, go, open, hidden, demo } = useUI()
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'price' | 'change' | 'value' | 'name' | 'movers'>(
     route.includes('?movers') ? 'movers' : 'value',
   )
   const [desc, setDesc] = useState(true)
-  const rows = assets(accounts, data.history).filter((a) =>
-    (a.name + ' ' + a.symbol).toLowerCase().includes(query.trim().toLowerCase()),
-  )
+  const [tab, setTab] = useState<AssetClass>('token')
+  const all = assets(accounts, data.history)
+  const sections = [
+    ['token', 'Tokens', Coins],
+    ['stock', 'Stocks', ChartCandlestick],
+    ['nft', 'NFTs', Images],
+  ] as const
+  const split = !short && !route.includes('?movers')
+  const rows = all
+    .filter((a) => (split ? a.assetClass === tab : a.assetClass !== 'nft'))
+    .filter((a) => (a.name + ' ' + a.symbol).toLowerCase().includes(query.trim().toLowerCase()))
   rows.sort(
     (a, b) =>
       (desc ? 1 : -1) *
@@ -155,7 +168,77 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
           </label>
         )}
       </div>
-      {rows.length ? (
+      {split && (
+        <>
+          {!!data.minimumUsd && (
+            <div className="nft-note">
+              Showing assets worth {money(data.minimumUsd)} or more.{' '}
+              <button className="link" onClick={() => open({ kind: 'settings' })}>
+                Edit minimum
+              </button>
+            </div>
+          )}
+          <div className="asset-tabs" role="group" aria-label="Asset type">
+            {sections.map(([kind, label, Icon]) => {
+              const list = all.filter((x) => x.assetClass === kind)
+              const total = list.reduce((n, x) => n + (x.value ?? 0), 0)
+              return (
+                <button
+                  key={kind}
+                  aria-pressed={tab === kind}
+                  onClick={() => {
+                    setTab(kind)
+                    setQuery('')
+                  }}
+                >
+                  <span>
+                    <Icon size={16} />
+                    {label}
+                    <small>{list.length}</small>
+                  </span>
+                  <strong>
+                    {hidden ? '••••' : list.length && list.every((x) => x.value == null) ? '—' : money(total)}
+                  </strong>
+                </button>
+              )
+            })}
+          </div>
+          {tab === 'nft' && (
+            <div className="nft-note">
+              Collection floors are estimates.{' '}
+              {data.includeNfts
+                ? 'Priced NFTs count toward your total.'
+                : 'NFTs are excluded from your total.'}{' '}
+              <button className="link" onClick={() => open({ kind: 'settings' })}>
+                Settings
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {split && tab === 'nft' && rows.length ? (
+        <div className="nft-grid">
+          {rows.map((a) => (
+            <button key={a.id} className="nft-card" onClick={() => open({ kind: 'asset', asset: a })}>
+              {demo ? (
+                <span aria-hidden className={'nft-cover sample-' + a.symbol} />
+              ) : (
+                <span className="nft-cover">
+                  <Logo id={a.symbol} logo={a.logo} size={62} />
+                </span>
+              )}
+              <b>{a.name}</b>
+              <small>
+                {a.entries[0].p.chain} · {a.collection || a.symbol}
+              </small>
+              <div className="row-between">
+                <span>{hidden ? '••••' : money(a.value)}</span>
+                <small>{hidden ? '••••' : quantity(a.quantity) + ' owned'}</small>
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : rows.length ? (
         <div className="table-scroll">
           <table>
             <thead>
@@ -200,9 +283,25 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
         </div>
       ) : (
         <Empty
-          title={query ? 'No matching assets' : 'No coins yet'}
+          title={
+            query || data.minimumUsd
+              ? 'No matching assets'
+              : tab === 'stock'
+                ? 'No stocks yet'
+                : tab === 'nft'
+                  ? 'No NFTs yet'
+                  : 'No coins yet'
+          }
           detail={
-            query ? 'Try another name or ticker.' : 'Wallet and exchange balances appear here after a sync.'
+            query
+              ? 'Try another name or ticker.'
+              : data.minimumUsd
+                ? 'Lower the minimum asset value in Settings to see more holdings.'
+                : tab === 'nft'
+                  ? 'Sync a supported wallet or add an NFT manually from your account.'
+                  : tab === 'stock'
+                    ? 'Tokenized equities and manual stock positions will appear here.'
+                    : 'Wallet and exchange balances appear here after a sync.'
           }
         />
       )}
@@ -289,9 +388,12 @@ function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }
           : ''
   const label = p.protocol || p.chain
   const validator =
-    p.name !== p.chain && p.name !== p.symbol && p.name !== label && p.name !== p.category
-      ? p.name
-      : undefined
+    p.poolName ??
+    (p.validator
+      ? stripAddress(p.validator)
+      : p.name !== p.chain && p.name !== p.symbol && p.name !== label && p.name !== p.category
+        ? p.name
+        : undefined)
   return (
     <button
       className={'position-row stake' + (short ? ' compact' : '')}
@@ -304,9 +406,9 @@ function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }
             {p.symbol} ·{' '}
             {p.category === 'Staking' ? (label === p.symbol ? 'Staked' : label) : p.category || label}
           </b>
-          <small>
+          <small title={validator}>
+            {validator ? validator + ' · ' : ''}
             {a.name}
-            {!short && validator ? ' · ' + validator : ''}
           </small>
         </span>
       </span>
@@ -422,7 +524,7 @@ function Positions({
 }
 
 export function AccountSummary({ a }: { a: Account }) {
-  const { go, hidden } = useUI()
+  const { go, hidden, data } = useUI()
   return (
     <button className="panel account-card" onClick={() => go('account/' + a.id)}>
       <div className="row-between">
@@ -435,7 +537,9 @@ export function AccountSummary({ a }: { a: Account }) {
         </div>
         <ChevronRight size={18} />
       </div>
-      <div className="account-value">{hidden ? '••••' : money(sum(a.positions))}</div>
+      <div className="account-value">
+        {hidden ? '••••' : money(sum(a.positions.filter((p) => inTotal(p, data.includeNfts))))}
+      </div>
       <div className="row-between">
         <small>{a.address ? stripAddress(a.address) : a.positions.length + ' holdings'}</small>
         <small className={a.warnings.length ? 'warning' : 'up'}>
@@ -450,7 +554,7 @@ function AccountDetails({ a }: { a: Account }) {
   const { open, save, demo, notify, data } = useUI()
   const n = network(a.network)
   const url = explorerUrl(a.network, a.address)
-  const manual = a.positions.filter((p) => p.manual)
+  const manual = [...a.positions.filter((p) => p.manual), ...(a.hiddenManual ?? [])]
   const refresh = () => save('sync', { id: a.id }, 'Refreshing account').catch((e) => notify(e.message))
   return (
     <>
@@ -555,22 +659,25 @@ export function Dashboard({ account, section }: { account?: Account; section?: S
   return (
     <>
       {account && <AccountDetails a={account} />}
-      {!account && !!accounts.some((a) => a.warnings.length) && (
-        <button className="warning notice" onClick={() => open({ kind: 'notices' })}>
-          <TriangleAlert size={16} />
-          Some balances may be missing or stale. Review sync details <ArrowUpRight size={16} />
-        </button>
-      )}
-      {!!ps.length && (
+      {!account &&
+        (accounts.some((a) => a.warnings.length) ||
+          Object.values(data.health ?? {}).some((s) => s.error)) && (
+          <button className="warning notice" onClick={() => open({ kind: 'notices' })}>
+            <TriangleAlert size={16} />
+            Some requests need attention. Review sync details <ArrowUpRight size={16} />
+          </button>
+        )}
+      {(!!ps.length || (!section && !!data.minimumUsd)) && (
         <div className="dashboard-grid">
           <Balance
+            includeNfts={data.includeNfts}
             accounts={accounts}
             history={data.history}
             hidden={hidden}
             toggle={toggle}
             section={section}
           />
-          <Allocation accounts={accounts} hidden={hidden} section={section} />
+          <Allocation includeNfts={data.includeNfts} accounts={accounts} hidden={hidden} section={section} />
         </div>
       )}
       {!section && <Movers accounts={accounts} />}

@@ -29,19 +29,31 @@ export async function cosmosYield(
   }
   const read = (path: string) =>
     request('https://' + host + '/cosmos/' + path, { signal: AbortSignal.timeout(4000) })
-  const [mint, pool, dist] = await Promise.all([
-    read('mint/v1beta1/annual_provisions'),
-    read('staking/v1beta1/pool'),
-    read('distribution/v1beta1/params'),
-  ])
-  const gross =
-    (num(mint.annual_provisions) / num(pool.pool.bonded_tokens)) * (1 - num(dist.params.community_tax))
-  if (!Number.isFinite(gross) || gross < 0 || gross > 2) return
-  await Promise.allSettled(
+  const metadata = Promise.allSettled(
     stakes.slice(0, 24).map(async (p) => {
       const { validator } = await read(
         'staking/v1beta1/validators/' + encodeURIComponent(validators.get(p.id)!),
       )
+      if (validator.description?.moniker) p.poolName = String(validator.description.moniker).slice(0, 100)
+      return { p, validator }
+    }),
+  )
+  const [mint, pool, dist] = await Promise.all([
+    read('mint/v1beta1/annual_provisions'),
+    read('staking/v1beta1/pool'),
+    read('distribution/v1beta1/params'),
+  ]).catch(async (err) => {
+    await metadata
+    throw err
+  })
+  const names = await metadata
+  const gross =
+    (num(mint.annual_provisions) / num(pool.pool.bonded_tokens)) * (1 - num(dist.params.community_tax))
+  if (!Number.isFinite(gross) || gross < 0 || gross > 2) return
+  await Promise.allSettled(
+    names.map(async (row) => {
+      if (row.status === 'rejected') return
+      const { p, validator } = row.value
       if (validator.jailed || validator.status !== 'BOND_STATUS_BONDED') return
       const fee = num(validator.commission.commission_rates.rate)
       if (fee < 0 || fee > 1) return
@@ -50,6 +62,38 @@ export async function cosmosYield(
         'Estimated from current issuance, bonded supply, community tax and validator commission with daily compounding'
     }),
   )
+}
+
+// Resolve stake accounts by the delegation's vote key, never its owner.
+export async function solanaNames(stakes: Position[], previous: Position[]) {
+  const missing = new Set(stakes.flatMap((p) => (p.validator ? [p.validator] : [])))
+  if (!missing.size) return
+  for (const provider of [
+    'https://api.stakewiz.com/validators',
+    'https://validators-api.marinade.finance/validators',
+  ]) {
+    const result = await request(provider, { signal: AbortSignal.timeout(5000) }).catch(() => null)
+    const rows = result?.validators ?? result
+    if (!Array.isArray(rows)) continue
+    for (const row of rows) {
+      const vote = row?.vote_identity ?? row?.vote_account
+      if (!missing.has(vote)) continue
+      const name = row.name ?? row.info_name
+      if (typeof name !== 'string' || !name.trim()) continue
+      for (const p of stakes)
+        if (p.validator === vote) {
+          p.poolName = name.trim().slice(0, 100)
+          if (p.apy == null && typeof row.staking_apy === 'number' && row.staking_apy >= 0) {
+            p.apy = row.staking_apy
+            p.apySource = 'Stakewiz validator staking yield estimate'
+          }
+        }
+      missing.delete(vote)
+    }
+    if (!missing.size) break
+  }
+  for (const p of stakes)
+    if (p.validator && !p.poolName) p.poolName = previous.find((x) => x.validator === p.validator)?.poolName
 }
 
 export async function solanaYield(stakes: Position[], previous: Position[], urls: string[]) {

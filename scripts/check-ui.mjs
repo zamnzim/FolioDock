@@ -1,4 +1,5 @@
 import { chromium } from 'playwright'
+import { portfolioView } from '../server/store.ts'
 import { networks } from '../shared/model.ts'
 import { makeApp } from '../server/app.ts'
 import { mkdtemp } from 'node:fs/promises'
@@ -31,9 +32,14 @@ try {
   await page.locator('.mover').first().click()
   await click('Close')
   await nav('Assets')
-  for (const coin of ['night', 'aaplx', 'vvv']) {
+  for (const coin of ['night', 'vvv']) {
     await page.locator('img[src="/coins/' + coin + '.png"]').evaluate((img) => img.decode())
   }
+  await page.getByRole('button', { name: /^Stocks/ }).click()
+  await page.locator('img[src="/coins/aaplx.png"]').evaluate((img) => img.decode())
+  await page.getByRole('button', { name: /^NFTs/ }).click()
+  await text('Prism #12').waitFor()
+  assert.equal(await page.locator('.nft-card').count(), 3)
   await nav('DeFi positions')
   await text('Net DeFi value').waitFor()
   const net = await page.locator('.big-number').textContent()
@@ -56,6 +62,7 @@ try {
   await text('Staking value').waitFor()
   assert.equal(await page.locator('.stake').count(), 3)
   await text('10.24 NEAR').waitFor()
+  await page.locator('.stake').filter({ hasText: 'Sunrise Validator' }).waitFor()
   assert.equal(await page.locator('.defi-list').count(), 0)
   await text('0.1428 ETH').click()
   await page.locator('dialog .stake-detail').getByText('3.62%').waitFor()
@@ -141,6 +148,41 @@ try {
   await field('APY (%) · optional', '5.87')
   await click('Save position')
   await page.locator('.big-number').filter({ hasText: '$810.00' }).waitFor()
+  for (const [kind, symbol, price] of [
+    ['nft', 'Gallery #12', '2.50'],
+    ['stock', 'Apple', '.10'],
+    ['token', 'DUST', '.099'],
+  ]) {
+    await click('Position')
+    await page.getByRole('combobox', { name: 'Type' }).selectOption(kind)
+    await field('Asset or pair', symbol)
+    await field('Unit price (USD)', price)
+    await click('Save position')
+    await page.locator('dialog').waitFor({ state: 'hidden' })
+  }
+  await page.locator('.big-number').filter({ hasText: '$810.20' }).waitFor()
+  await click('Settings')
+  await field('Minimum asset value (USD)', '.10')
+  await page.getByLabel('Include NFT values in portfolio totals').check()
+  await click('Save settings')
+  await page.locator('.big-number').filter({ hasText: '$812.60' }).waitFor()
+  await nav('Overview')
+  await page.reload()
+  await page.locator('.big-number').filter({ hasText: '$812.60' }).waitFor()
+  await nav('Assets')
+  await page.locator('.asset-tabs').waitFor()
+  assert.equal(await text('DUST').count(), 0)
+  await page.getByRole('button', { name: /^Stocks/ }).click()
+  await text('Apple').waitFor()
+  await page.getByRole('button', { name: /^NFTs/ }).click()
+  await text('Gallery #12').waitFor()
+  await click('Settings')
+  assert.equal(await page.getByLabel('Minimum asset value (USD)').inputValue(), '0.1')
+  await field('Minimum asset value (USD)', '0')
+  await page.getByLabel('Include NFT values in portfolio totals').uncheck()
+  await click('Save settings')
+  await page.getByRole('button', { name: /^Tokens/ }).click()
+  await text('DUST').waitFor()
   await nav('Staking')
   await page.reload()
   await text('0.125 SOL').waitFor()
@@ -150,7 +192,17 @@ try {
   await text('Net DeFi value').waitFor()
   assert.equal(await page.locator('.big-number').textContent(), '-$40.00')
   await nav('API keys')
-  for (const name of ['Jupiter', 'NearBlocks', 'CoinGecko'])
+  for (const name of [
+    'Jupiter',
+    'NearBlocks',
+    'CoinGecko',
+    'Monerium',
+    'OpenSea',
+    'Blockscout',
+    'Beaconcha.in',
+    'CryptoCompare',
+    'DefiLlama Pro',
+  ])
     await page.locator('.integration').filter({ hasText: name }).waitFor()
   await page.locator('.integration').filter({ hasText: 'Helius' }).getByRole('button').click()
   await field('API key', randomUUID())
@@ -173,6 +225,13 @@ try {
   await page.locator('nav a[href="#exchanges"]').click()
   await page.locator('.new-account').waitFor()
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+  await navMobile('Assets')
+  await page.getByRole('button', { name: /^NFTs/ }).click()
+  await text('Prism #12').waitFor()
+  assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+  await navMobile('API keys')
+  await text('Test saved keys').waitFor()
+  assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
   await navMobile('Staking')
   await text('0.1428 ETH').waitFor()
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
@@ -191,6 +250,27 @@ try {
     await click('Menu')
     await nav(title)
   }
+  // An extreme percentage move on a small holding should not displace a visible mover.
+  const positions = [
+    { id: 'tiny', quantity: 0.099, price: 1, symbol: 'DUST', change: 150, name: 'Dust', chain: 'Test' },
+    { id: 'edge', quantity: 10, price: 0.01, symbol: 'EDGE', change: 1, name: 'Edge', chain: 'Test' },
+  ]
+  const state = {
+    accounts: [{ id: 'test', network: 'solana', name: 'Cutoff example', warnings: [], positions }],
+    minimumUsd: 0.1,
+    keys: {},
+    history: [],
+    interval: 0,
+  }
+  await page.route('**/api/state', (r) => r.fulfill({ json: portfolioView(state) }))
+  await page.reload()
+  await page.locator('.mover h3').filter({ hasText: 'EDGE' }).waitFor()
+  assert.deepEqual(await page.locator('.mover h3').allTextContents(), ['EDGE'])
+  assert.equal(await page.locator('.big-number').textContent(), '$0.10')
+  state.minimumUsd = 1
+  await page.reload()
+  await page.locator('.big-number').filter({ hasText: '$0.00' }).waitFor()
+  assert.equal(await page.locator('.mover').count(), 0)
   assert.deepEqual(errors, [])
   console.log('Browser checks passed on desktop and mobile.')
 } finally {

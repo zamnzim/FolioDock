@@ -100,8 +100,8 @@ export function Logo({
   }
   const local = picture(id, chain) || (fallback && tokenIcon(fallback))
   const remote =
-    logo && /^(stock|jupiter|kraken)\/[a-zA-Z0-9.-]+$/.test(logo) ? '/api/icons/' + logo : undefined
-  const src = logo?.startsWith('stock/') ? remote : local || remote
+    logo && /^(stock|jupiter|kraken|nft)\/[a-zA-Z0-9.-]+$/.test(logo) ? '/api/icons/' + logo : undefined
+  const src = logo?.startsWith('stock/') || logo?.startsWith('nft/') ? remote : local || remote
   if (src && src !== failed)
     return <img onError={() => setFailed(src)} className="logo" style={style} alt="" src={src} />
   const label = chain ? network(id)?.symbol || id : id

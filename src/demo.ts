@@ -61,11 +61,33 @@ const accounts: Account[] = [
     warnings: [],
     positions: [
       holding('ETH', 4.83, 'Ethereum'),
+      {
+        id: 'eth-art-12',
+        assetClass: 'nft',
+        chain: 'Ethereum',
+        name: 'Prism #12',
+        symbol: 'Prism',
+        collection: 'Prism',
+        quantity: 1,
+        price: 1352,
+        priceSource: 'Demo floor estimate',
+      },
+      {
+        id: 'eth-art-89',
+        assetClass: 'nft',
+        chain: 'Ethereum',
+        name: 'Aurora #89',
+        symbol: 'Aurora',
+        collection: 'Aurora',
+        quantity: 1,
+        price: null,
+      },
       holding('LINK', 106, 'Ethereum'),
       holding('UNI', 75, 'Ethereum'),
       holding('ARB', 860, 'Arbitrum'),
       {
         ...holding('ETH', 2.45, 'Ethereum', 'Lido', 'Staking', 3.62),
+        poolName: 'Lido Curated Module',
         earned: 0.1428,
         earnedSource: 'reported',
       },
@@ -94,11 +116,27 @@ const accounts: Account[] = [
     warnings: [],
     positions: [
       holding('SOL', 55.42, 'Solana'),
-      { ...holding('SOL', 10, 'Solana', 'Solana', 'Staking', 6.19), earned: 0.47, earnedSource: 'tracked' },
+      {
+        ...holding('SOL', 10, 'Solana', 'Solana', 'Staking', 6.19),
+        poolName: 'Sunrise Validator',
+        earned: 0.47,
+        earnedSource: 'tracked',
+      },
       holding('USDC', 3226.85, 'Solana'),
       holding('JUP', 1680, 'Solana'),
       holding('VVV', 50, 'Solana'),
-      holding('AAPLx', 6.65, 'Solana'),
+      { ...holding('AAPLx', 6.65, 'Solana'), assetClass: 'stock' },
+      {
+        id: 'sol-art-42',
+        assetClass: 'nft',
+        chain: 'Solana',
+        name: 'Solstice #42',
+        symbol: 'Solstice',
+        collection: 'Solstice',
+        quantity: 1,
+        price: 415,
+        priceSource: 'Demo floor estimate',
+      },
       holding('SOL', 22, 'Solana', 'Jupiter', 'Lending', 6.15),
     ],
   },
@@ -142,6 +180,7 @@ const accounts: Account[] = [
       {
         ...holding('NEAR', 610, 'NEAR', 'NEAR', 'Staking', 4.09),
         name: 'example.pool.near',
+        poolName: 'example.pool.near',
         earned: 10.24,
         earnedSource: 'estimated',
         apySource: 'Estimated from the last NEAR epoch, less the validator fee',
@@ -199,6 +238,7 @@ export function demo(at = Date.now()) {
   ]
   for (const days of times) {
     const point = structuredClone(sumPoint)
+    delete point.components
     point.at = at - days * day
     for (const [i, a] of accounts.entries()) {
       point.values[a.id] *= factor(days, i)
@@ -207,7 +247,8 @@ export function demo(at = Date.now()) {
     }
     if (days <= 1)
       for (const [i, [k, v]] of Object.entries(point.prices).entries()) {
-        const change = market[k.slice(7)][2]
+        if (k.startsWith('nft:')) continue
+        const change = market[k.replace(/^(stock|ticker):/, '')][2]
         const x = 1 - days
         const w =
           Math.sin(13 * x + i * 3.3) * 0.17 +
@@ -224,6 +265,8 @@ export function demo(at = Date.now()) {
     accounts: accounts.map((a) => ({ ...a, updated: at })),
     history,
     keys: [],
+    includeNfts: false,
+    health: {},
     interval: 30,
     busy: false,
   }

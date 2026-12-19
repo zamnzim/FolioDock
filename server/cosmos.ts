@@ -60,6 +60,8 @@ export async function cosmosBalance(n: Network, address: string, warnings: strin
       ...coin(n.symbol, amount / unit, n.name, category + ' · ' + stripAddress(validator)),
       id: n.id + '-' + category + '-' + validator,
       protocol: n.name,
+      validator,
+      poolName: previous.find((x) => x.validator === validator)?.poolName,
       category,
     }
   }

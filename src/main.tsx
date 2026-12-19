@@ -87,7 +87,7 @@ function App() {
   const [refreshing, setRefreshing] = useState(false)
   const [tick, setTick] = useState(0)
   const inFlight = useRef(0)
-  const data = live ?? demoData,
+  const data: Data = live ?? demoData,
     demo = !live
   const account = route.startsWith('account/')
     ? data.accounts.find((a) => a.id === route.slice(8))
@@ -253,7 +253,9 @@ function App() {
                       ? data.accounts.filter((a) => !a.exchange).length
                       : p.id === 'exchanges'
                         ? data.accounts.filter((a) => a.exchange).length
-                        : 0
+                        : p.id === 'keys'
+                          ? Object.values(data.health ?? {}).filter((s) => s.error).length
+                          : 0
                   return (
                     <a
                       key={p.id}

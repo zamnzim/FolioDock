@@ -1,15 +1,18 @@
-FolioDock 0.2.0 separates staking from DeFi and expands public price coverage.
+FolioDock 0.3.0 adds asset categories, portfolio filters and provider status.
 
 ### Portfolio updates
 
-- Open **Staking** to see balances, total earned and APY by position where available. NEAR pool balances, unbonding and withdrawals now appear alongside other stakes. Delegated ADA appears here once. Tracked rewards can miss claims or epochs between syncs. Estimated values are labeled.
-- Expand a Uniswap pool in **DeFi positions** to see deposits and rewards. Zerion or DeBank supplies the underlying pool data.
-- Follow Solana VVV and xStocks by mint and Kraken Midnight as NIGHT. Public pricing fallbacks work without new keys. Optional Jupiter, NearBlocks and CoinGecko keys are available in **API keys**.
-- Combined portfolio history is preserved. Separate staking and DeFi charts start with new snapshots.
+- Open **Assets** for separate Tokens, Stocks and NFTs tabs. Wallet and exchange pages use the same categories.
+- In **Settings**, set **Minimum asset value (USD)** to `0.10` to hide smaller holdings and unpriced assets from totals, Assets and Biggest movers. Exactly $0.10 stays visible. The filter combines matching holdings across accounts. Debts, staking and DeFi remain visible.
+- Enable **Include NFT values in portfolio totals** to count available floor estimates and manual NFT prices. The default is off.
+- See pool and validator names on **Staking**, including Solana names from Stakewiz and Marinade. Add optional Ethereum validator indices to check withdrawal ownership.
+- Review errors in **API keys → API status** or choose **Test saved keys**. Added Blockscout, CryptoCompare, Beaconcha.in, OpenSea, Monerium and DefiLlama Pro. Free DefiLlama pricing remains automatic. When an alternative is available, failed lookups retry with another source.
+
+A positive minimum hides portfolio history that predates per-asset snapshots. Set it back to `0` to see those points again. Refresh your wallets after upgrading and check for overlap with manual entries. NFT coverage depends on provider and network.
 
 ### Upgrade
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.2.0`. Refresh existing wallets after upgrading. Check for overlap with any staking or balances you previously entered manually.
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.3.0`.
 
 ### Install on a server
 

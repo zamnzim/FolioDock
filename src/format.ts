@@ -69,6 +69,8 @@ export function assets(accounts: Account[], history: Snapshot[]) {
         entries,
         values,
         symbol: p.symbol,
+        assetClass: p.assetClass ?? ('token' as const),
+        collection: p.collection,
         logo: p.logo,
         priceSource: p.priceSource,
         name: p.name === p.symbol ? assetNames[p.symbol] || p.name : p.name,
