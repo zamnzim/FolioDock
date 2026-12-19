@@ -18,14 +18,23 @@ import {
   Wallet,
   Landmark,
 } from 'lucide-react'
-import { type Account, type Position, sum, network, value, stripAddress, coverage } from '../shared/model.ts'
+import {
+  type Account,
+  type Position,
+  sum,
+  network,
+  value,
+  stripAddress,
+  coverage,
+  explorerUrl,
+} from '../shared/model.ts'
 import { Logo } from './icons.tsx'
 import { assets, money, quantity, ago } from './format.ts'
 import { Allocation, Balance, Change, Sparkline } from './charts.tsx'
 import { useUI } from './context.ts'
 
 export function AccountIcon({ a, size = 38 }: { a: Account; size?: number }) {
-  return <Logo id={a.exchange || network(a.network)?.symbol || 'WL'} size={size} />
+  return <Logo id={a.exchange || a.network} chain={!a.exchange} size={size} />
 }
 export function Empty({ title, detail, add = false }: { title: string; detail: string; add?: boolean }) {
   const { open } = useUI()
@@ -202,11 +211,12 @@ function PositionRow({ p, a }: { p: Position; a: Account }) {
   return (
     <button className="position-row" onClick={() => open({ kind: 'position', account: a, position: p })}>
       <div className="identity">
-        <Logo id={p.protocol!} size={34} />
+        <Logo id={p.protocol!} fallback={p.symbol} size={34} />
         <div>
           <b>{p.protocol}</b>
           <small>
-            {p.category || 'DeFi'} · {p.symbol}
+            {p.category || 'DeFi'} · {p.coinId && !hidden ? quantity(p.quantity) + ' ' : ''}
+            {p.symbol}
           </small>
         </div>
       </div>
@@ -287,7 +297,7 @@ export function AccountSummary({ a }: { a: Account }) {
 function AccountDetails({ a }: { a: Account }) {
   const { open, save, demo, notify, data } = useUI()
   const n = network(a.network)
-  const url = n?.explorer?.replace('$address', encodeURIComponent(a.address || ''))
+  const url = explorerUrl(a.network, a.address)
   const manual = a.positions.filter((p) => p.manual)
   const refresh = () => save('sync', { id: a.id }, 'Refreshing account').catch((e) => notify(e.message))
   return (

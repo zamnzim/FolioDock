@@ -6,12 +6,11 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import bs58 from 'bs58'
-import { nativeNetworks, network, providers, type Account } from '../shared/model.ts'
+import { InputError, normalizeAddress } from './addresses.ts'
+import { bitcoinTypes, nativeNetworks, network, providers, type Account } from '../shared/model.ts'
 import { coinbaseJWT } from './providers.ts'
 import { openStore, refresh, record, type State } from './store.ts'
 
-class InputError extends Error {}
 const id = z.string().uuid()
 const name = z.string().trim().min(1).max(60)
 const wallet = z.object({
@@ -20,10 +19,11 @@ const wallet = z.object({
   address: z
     .string()
     .trim()
-    .min(3)
+    .min(2)
     .max(256)
     .regex(/^[a-zA-Z0-9_:@.\-+%/=]+$/),
   manualOnly: z.boolean().optional(),
+  bitcoinType: z.enum(bitcoinTypes).optional(),
 })
 const exchange = z.object({ name, exchange: z.enum(['Coinbase', 'Kraken']) })
 const key = z.object({
@@ -53,26 +53,13 @@ function checkWallet(input: z.infer<typeof wallet>, state: State) {
   const address = input.address
   if (n.evm && !/^0x[0-9a-fA-F]{40}$/.test(address))
     throw new InputError('Enter a 42-character EVM address starting with 0x.')
-  if (n.id === 'solana') {
-    let valid = false
-    try {
-      valid = bs58.decode(address).length === 32
-    } catch {}
-    if (!valid) throw new InputError('Enter a Solana public address.')
-  }
-  if (
-    n.id === 'bitcoin' &&
-    !/^(?:[13][1-9A-HJ-NP-Za-km-z]{25,34}|bc1[ac-hj-np-z02-9]{11,71})$/i.test(address)
-  )
-    throw new InputError('Enter a Bitcoin mainnet address.')
-  if (/^([0-9a-f]{64}|[KL5][1-9A-HJ-NP-Za-km-z]{50,51}|xprv.*)$/i.test(address))
-    throw new InputError('Use a public address only.')
+  input.address = normalizeAddress(n.id, address, input.bitcoinType)
   for (const a of state.accounts) {
     if (a.exchange) continue
     const overlap = n.evm && network(a.network)?.evm && (a.network === 'evm' || n.id === 'evm')
     if (
       (a.network === n.id || overlap) &&
-      (n.evm ? a.address?.toLowerCase() === address.toLowerCase() : a.address === address)
+      (n.evm ? a.address?.toLowerCase() === address.toLowerCase() : a.address === input.address)
     )
       throw new InputError('This address is already included on this network.')
   }

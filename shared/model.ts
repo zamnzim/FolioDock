@@ -1,3 +1,5 @@
+import { publicEvm, blockscout } from './evm.ts'
+export { publicEvm }
 import catalog from './networks.json' with { type: 'json' }
 
 export const providers = [
@@ -39,7 +41,7 @@ export const blockchair: Record<string, string> = {
   ravencoin: 'ravencoin',
 }
 export const cosmos: Record<string, [string, string, number]> = {
-  cosmos: ['cosmos', 'uatom', 6],
+  cosmos: ['cosmoshub', 'uatom', 6],
   osmo: ['osmosis', 'uosmo', 6],
   axelar: ['axelar', 'uaxl', 6],
   stargaze: ['stargaze', 'ustars', 6],
@@ -48,8 +50,14 @@ export const cosmos: Record<string, [string, string, number]> = {
   dydx: ['dydx', 'adydx', 18],
   secret_network: ['secretnetwork', 'uscrt', 6],
   persistence: ['persistence', 'uxprt', 6],
-  mantra: ['mantra', 'uom', 6],
+  mantra: ['mantrachain', 'amantra', 18],
   coreum: ['coreum', 'ucore', 6],
+  crypto_org: ['cryptoorgchain', 'basecro', 8],
+  babylon: ['babylon', 'ubbn', 6],
+  quicksilver: ['quicksilver', 'uqck', 6],
+  xion: ['xion', 'uxion', 6],
+  zenrock: ['zenrock', 'urock', 6],
+  desmos: ['desmos', 'udsm', 6],
 }
 export const nativeNetworks = [
   'bitcoin',
@@ -65,31 +73,28 @@ export const nativeNetworks = [
   'ton',
   'kaspa',
   'vechain',
+  'hedera',
+  'elrond',
+  'stacks',
+  'waves',
+  'filecoin',
+  'flow',
+  'komodo',
+  'zcoin',
+  'zclassic',
   ...Object.keys(cosmos),
   ...Object.keys(blockchair),
 ]
-export const publicEvm: Record<number, string> = {
-  1: 'ethereum-rpc.publicnode.com',
-  8453: 'base-rpc.publicnode.com',
-  42161: 'arbitrum-one-rpc.publicnode.com',
-  10: 'optimism-rpc.publicnode.com',
-  137: 'polygon.drpc.org',
-  56: 'bsc-rpc.publicnode.com',
-  43114: 'avalanche-c-chain-rpc.publicnode.com',
-  100: 'gnosis-rpc.publicnode.com',
-  250: 'fantom-rpc.publicnode.com',
-  61: 'ethereum-classic-rpc.publicnode.com',
-  25: 'cronos-evm-rpc.publicnode.com',
-  146: 'sonic-rpc.publicnode.com',
-  324: 'zksync-era-rpc.publicnode.com',
-  59144: 'linea-rpc.publicnode.com',
-  5000: 'mantle-rpc.publicnode.com',
-  534352: 'scroll-rpc.publicnode.com',
-  81457: 'blast-rpc.publicnode.com',
-  42220: 'celo-rpc.publicnode.com',
-}
 export function coverage(id: string) {
   const n = network(id)
+  if (id === 'bitcoin')
+    return 'Use one address or an account xpub, ypub or zpub. FolioDock derives receiving and change addresses locally. Avoid adding the same addresses separately.'
+  if (id === 'cardano')
+    return 'A stake address covers the whole account including rewards. A payment address covers only that address. Avoid adding both.'
+  if (id === 'near')
+    return 'Use a named or implicit NEAR account. An ed25519 public key tracks its implicit address. Use the account name for a named wallet.'
+  if (Object.hasOwn(cosmos, id))
+    return 'Sync liquid balances, validator delegations, unbonding funds and pending native rewards through public Cosmos APIs.'
   if (id === 'solana')
     return 'SOL and SPL via public RPC or Helius. Includes native staking and Kamino. Vybe replaces this DeFi scan when configured.'
   if (id === 'evm')
@@ -98,7 +103,8 @@ export function coverage(id: string) {
     return (
       'Zerion for indexed tokens and DeFi. ' +
       (publicEvm[n.chain] ? 'Public RPC' : 'Etherscan') +
-      ' for native balances where available.'
+      ' for native balances where available.' +
+      (blockscout[n.chain] ? ' Also checks for priced ERC-20s on Blockscout.' : '')
     )
   if (nativeNetworks.includes(id))
     return 'Automatic native balance via a public explorer or RPC. Provider limits may apply.'
@@ -120,11 +126,22 @@ export type Position = {
   coinId?: string
   contract?: string
 }
+export const bitcoinTypes = ['native', 'nested', 'legacy', 'taproot'] as const
+export type BitcoinType = (typeof bitcoinTypes)[number]
+export const isBitcoinKey = (address: string) => /^[xyz]pub/.test(address)
+export function explorerUrl(id: string, address?: string) {
+  if (!address || isBitcoinKey(address)) return
+  if (id === 'cardano' && address.startsWith('stake1'))
+    return 'https://cardanoscan.io/stakeKey/' + encodeURIComponent(address)
+  return network(id)?.explorer?.replace('$address', encodeURIComponent(address))
+}
+
 export type Account = {
   id: string
   name: string
   network: string
   address?: string
+  bitcoinType?: BitcoinType
   exchange?: Exchange
   positions: Position[]
   warnings: string[]

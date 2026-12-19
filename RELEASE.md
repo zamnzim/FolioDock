@@ -1,9 +1,16 @@
 FolioDock is a self-hosted, read-only portfolio for wallets, exchanges and DeFi.
 
-- Explore the demo, then unlock your own workspace.
-- Add public addresses and read-only Coinbase and Kraken connections.
-- Configure provider keys, inspect holdings, and track price movers, estimated 24-hour P&L and balance history.
-- Run the Linux container on x86-64 or ARM64. Portfolio data stays in a Docker volume.
+### Wallet and explorer updates
+
+- Track Injective delegations, unbonding and pending rewards alongside liquid funds. The same lookup covers 16 other Cosmos networks.
+- Add Cardano stake addresses and key hashes, or NEAR named accounts, implicit addresses and ed25519 public keys.
+- Import Bitcoin account xpubs, ypubs and zpubs. Choose the matching address type for an xpub. Your server derives receiving and change addresses locally. Explorers can link those addresses.
+- Load distinct network logos and over 2,000 token icons locally. Base, Arbitrum and Optimism now show their own network logos.
+- Use 97 public RPC routes across 52 EVM networks, with Blockscout token checks on 12 single-chain wallets. Public endpoints can rate-limit requests. Open an account to see sync warnings.
+
+### Upgrade
+
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.1.1`. Refresh existing wallets after upgrading. Check for overlap with any staking or balances you previously entered manually.
 
 ### Install on a server
 

@@ -1,0 +1,10 @@
+# Icon sources
+
+FolioDock serves logos locally. Names and trademarks belong to their respective owners.
+
+- [Web3Icons](https://github.com/0xa3k5/web3icons) provides the default SVG network and token catalogs. See [MIT notice](Web3Icons.txt).
+- [Cryptocurrency Icons](https://github.com/spothq/cryptocurrency-icons) supplies additional legacy token SVGs under [CC0](CryptocurrencyIcons-CC0.txt).
+- [LedgerHQ crypto-icons](https://github.com/LedgerHQ/crypto-icons/tree/e9b375a97eeacef9e43313a377921b0b4a8df15a/assets) supplies selected local PNGs, including Bitlayer, Shape and JitoSOL. See [Ledger notice](Ledger.txt).
+- [Cosmos chain registry](https://github.com/cosmos/chain-registry) contributors supply the unmodified TX, QCK and ROCK PNGs from the coreum, quicksilver and zenrock directories under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [Erik Thiart’s cryptocurrency icons](https://github.com/ErikThiart/cryptocurrency-icons/tree/502292b0b45d758287e8e9a4478b89f09b2dfda5/128) supply AKA, ATH, BANANO, CLO, DXN, EGEM, ESN, ETHO, HYC, IOV, KMNO, LBC, MIX, NIX, NYX, REOSC and RES PNGs. See [MIT notice](CryptocurrencyIcons.txt).
+- [FIC Network’s Ledger app](https://github.com/ficnetwork/ledger-app-fic/tree/e935dde0ec8af2b87eb8ef38dad82acb5ebddd3d) supplies the unmodified FIC PNG under the [Apache 2.0 license](FIC.txt).

@@ -5,9 +5,25 @@ export type Key = { key: string; secret?: string }
 export type Keys = Partial<Record<Provider, Key>>
 export class ProviderError extends Error {}
 
+// Each provider validates its response before it can win. Zero is a valid balance.
+export async function firstAvailable<T>(label: string, readers: (() => Promise<T>)[]): Promise<T> {
+  for (const read of readers) {
+    try {
+      return await read()
+    } catch {
+      // Never expose request URLs, addresses, or credentials in sync errors.
+    }
+  }
+  throw new ProviderError(label + ' unavailable. Check the address or try again later.')
+}
+
 export async function request(url: string, options: RequestInit = {}) {
   try {
-    const r = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(12000) })
+    const r = await fetch(url, {
+      ...options,
+      redirect: 'error',
+      signal: options.signal ?? AbortSignal.timeout(12000),
+    })
     if (!r.ok)
       throw new ProviderError(
         [401, 403].includes(r.status)
@@ -39,7 +55,11 @@ export async function rpc(url: string, method: string, params: unknown) {
 }
 
 export function num(x: unknown) {
-  if (x == null || x === '' || !Number.isFinite(Number(x)))
+  if (
+    (typeof x !== 'string' && typeof x !== 'number') ||
+    String(x).trim() === '' ||
+    !Number.isFinite(Number(x))
+  )
     throw new ProviderError('Invalid numeric value from provider.')
   return Number(x)
 }
@@ -107,6 +127,47 @@ export const ids: Record<string, string> = {
   RENDER: 'render-token',
   TAO: 'bittensor',
   FIL: 'filecoin',
+  '0G': 'zero-gravity',
+  ADI: 'adi-token',
+  ASTR: 'astar',
+  BABY: 'babylon',
+  BERA: 'berachain-bera',
+  BTT: 'bittorrent',
+  CORE: 'coredaoorg',
+  DYDX: 'dydx-chain',
+  EWT: 'energy-web-token',
+  FIRO: 'zcoin',
+  FLOW: 'flow',
+  GRAM: 'the-open-network',
+  HBAR: 'hedera-hashgraph',
+  KAIA: 'kaia',
+  KMD: 'komodo',
+  LYX: 'lukso-token-2',
+  MANTRA: 'mantra',
+  METIS: 'metis-token',
+  GLMR: 'moonbeam',
+  MOVR: 'moonriver',
+  EGLD: 'elrond-erd-2',
+  NEON: 'neon',
+  XPRT: 'persistence',
+  RVN: 'ravencoin',
+  RBTC: 'rootstock',
+  SCRT: 'secret',
+  SEI: 'sei-network',
+  SOMI: 'somnia',
+  SGB: 'songbird',
+  STX: 'blockstack',
+  STARS: 'stargaze',
+  SYS: 'syscoin',
+  TLOS: 'telos',
+  TX: 'tx',
+  VLX: 'velas',
+  VERONA: 'verona',
+  VIC: 'tomochain',
+  WAN: 'wanchain',
+  WAVES: 'waves',
+  ZCL: 'zclassic',
+  ROCK: 'zenrock',
   XMR: 'monero',
 }
 export function coin(symbol: string, quantity: unknown, chain: string, name = symbol): Position {
@@ -148,7 +209,13 @@ export async function prices(positions: Position[], keys: Keys) {
   if (missing.size || need.some((p) => p.price === null)) {
     const rates = await request('https://api.coinbase.com/v2/exchange-rates?currency=USD').catch(() => null)
     for (const p of positions) {
-      if (p.manual || p.price !== null || p.contract || p.protocol || !(missing.has(p.symbol) || p.coinId))
+      if (
+        p.manual ||
+        p.price !== null ||
+        p.contract ||
+        (p.protocol && !p.coinId) ||
+        !(missing.has(p.symbol) || p.coinId)
+      )
         continue
       const rate = Number(rates?.data?.rates?.[p.symbol])
       if (rate > 0 && Number.isFinite(1 / rate)) p.price = 1 / rate

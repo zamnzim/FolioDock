@@ -1,101 +1,113 @@
-import BTC from '@web3icons/core/svgs/tokens/background/BTC.svg.js'
-import ETH from '@web3icons/core/svgs/tokens/background/ETH.svg.js'
-import SOL from '@web3icons/core/svgs/tokens/branded/SOL.svg.js'
-import USDC from '@web3icons/core/svgs/tokens/background/USDC.svg.js'
-import USDT from '@web3icons/core/svgs/tokens/background/USDT.svg.js'
-import LINK from '@web3icons/core/svgs/tokens/background/LINK.svg.js'
-import AVAX from '@web3icons/core/svgs/tokens/background/AVAX.svg.js'
-import JUP from '@web3icons/core/svgs/tokens/background/JUP.svg.js'
-import ARB from '@web3icons/core/svgs/tokens/background/ARB.svg.js'
-import UNI from '@web3icons/core/svgs/tokens/background/UNI.svg.js'
-import AAVE from '@web3icons/core/svgs/tokens/background/AAVE.svg.js'
-import RAY from '@web3icons/core/svgs/tokens/background/RAY.svg.js'
-import LDO from '@web3icons/core/svgs/tokens/background/LDO.svg.js'
-import SUI from '@web3icons/core/svgs/tokens/background/SUI.svg.js'
-import DOT from '@web3icons/core/svgs/tokens/background/DOT.svg.js'
-import POL from '@web3icons/core/svgs/tokens/background/POL.svg.js'
-import BNB from '@web3icons/core/svgs/tokens/background/BNB.svg.js'
-import DOGE from '@web3icons/core/svgs/tokens/background/DOGE.svg.js'
-import ADA from '@web3icons/core/svgs/tokens/background/ADA.svg.js'
-import XRP from '@web3icons/core/svgs/tokens/background/XRP.svg.js'
-import XLM from '@web3icons/core/svgs/tokens/background/XLM.svg.js'
-import LTC from '@web3icons/core/svgs/tokens/background/LTC.svg.js'
-import BCH from '@web3icons/core/svgs/tokens/background/BCH.svg.js'
-import OP from '@web3icons/core/svgs/tokens/background/OP.svg.js'
-import ATOM from '@web3icons/core/svgs/tokens/background/ATOM.svg.js'
-import DAI from '@web3icons/core/svgs/tokens/background/DAI.svg.js'
-import NEAR from '@web3icons/core/svgs/tokens/background/NEAR.svg.js'
-import WBTC from '@web3icons/core/svgs/tokens/background/WBTC.svg.js'
-import TRX from '@web3icons/core/svgs/tokens/background/TRX.svg.js'
-import PYTH from '@web3icons/core/svgs/tokens/background/PYTH.svg.js'
-import PEPE from '@web3icons/core/svgs/tokens/background/PEPE.svg.js'
-import FIL from '@web3icons/core/svgs/tokens/background/FIL.svg.js'
-import SHIB from '@web3icons/core/svgs/tokens/background/SHIB.svg.js'
-import FTM from '@web3icons/core/svgs/tokens/background/FTM.svg.js'
-import MKR from '@web3icons/core/svgs/tokens/background/MKR.svg.js'
-import SNX from '@web3icons/core/svgs/tokens/background/SNX.svg.js'
-import XMR from '@web3icons/core/svgs/tokens/background/XMR.svg.js'
 import Coinbase from '@web3icons/core/svgs/exchanges/background/coinbase.svg.js'
 import Kraken from '@web3icons/core/svgs/exchanges/background/kraken.svg.js'
-const logos: Record<string, string> = {
-  BTC,
-  ETH,
-  SOL,
-  USDC,
-  USDT,
-  LINK,
-  AVAX,
-  JUP,
-  ARB,
-  UNI,
-  AAVE,
-  RAY,
-  LDO,
-  SUI,
-  DOT,
-  POL,
-  BNB,
-  DOGE,
-  ADA,
-  XRP,
-  XLM,
-  LTC,
-  BCH,
-  OP,
-  ATOM,
-  DAI,
-  NEAR,
-  WBTC,
-  TRX,
-  PYTH,
-  PEPE,
-  FIL,
-  SHIB,
-  FTM,
-  MKR,
-  SNX,
-  XMR,
-  Coinbase,
-  Kraken,
-  Uniswap: UNI,
-  Lido: LDO,
-  Jupiter: JUP,
-  Aave: AAVE,
-  Raydium: RAY,
-  Solana: SOL,
-  Ethereum: ETH,
-  Bitcoin: BTC,
-  WETH: ETH,
-  stETH: ETH,
+import { Layers, Wallet } from 'lucide-react'
+import { network, networks } from '../shared/model.ts'
+
+declare const __ICON_PATHS__: Record<string, string>
+const paths = __ICON_PATHS__
+const aliases: Record<string, string> = {
+  adi: 'adi-chain',
+  arbitrum: 'arbitrum-one',
+  avalanche_c_chain: 'avalanche',
+  bsc: 'binance-smart-chain',
+  canton_network: 'canton',
+  cosmos: 'cosmos-hub',
+  crypto_org: 'cronos',
+  elrond: 'multiversx',
+  hedera: 'hedera-hashgraph',
+  hyperevm: 'hyper-evm',
+  hypercore: 'hyper-evm',
+  klaytn: 'kaia',
+  metis: 'metis-andromeda',
+  near: 'near-protocol',
+  osmo: 'osmosis',
+  polygon_zk_evm: 'polygon-zkevm',
+  ripple: 'xrp',
+  rsk: 'rootstock',
+  sei_evm: 'sei-network',
+  syscoin: 'sys',
+  telos_evm: 'telos',
+  tomo: 'viction',
+  velas_evm: 'velas',
+  assethub_polkadot: 'polkadot',
 }
-export function Logo({ id, size = 36 }: { id: string; size?: number }) {
-  const svg = Object.hasOwn(logos, id) && logos[id]
-  const style = { width: size, height: size }
-  if (!svg)
+const coins: Record<string, string> = {
+  xbt: 'btc',
+  wsol: 'sol',
+  render: 'rndr',
+  nano: 'xno',
+  lbry: 'lbc',
+  uniswap: 'uni',
+  lido: 'ldo',
+  jupiter: 'jup',
+  raydium: 'ray',
+  kamino: 'kmno',
+  'usdc.e': 'usdc',
+  'usdt.e': 'usdt',
+  'weth.e': 'weth',
+  'wbtc.e': 'wbtc',
+}
+function tokenIcon(name: string) {
+  const ticker = name.trim().toLowerCase()
+  const symbol = Object.hasOwn(coins, ticker) ? coins[ticker] : ticker
+  const direct = paths['coin/' + symbol]
+  if (direct) return direct
+  const native = networks.find((n) => n.symbol.toLowerCase() === symbol || n.name.toLowerCase() === ticker)
+  return native && chainIcon(native.id)
+}
+function chainIcon(id: string) {
+  const key = Object.hasOwn(aliases, id) ? aliases[id] : id.replaceAll('_', '-')
+  return paths['chain/' + key]
+}
+function picture(id: string, chain: boolean) {
+  if (chain) {
+    const symbol = network(id)?.symbol
+    // A gas token shared between chains is not a network's identity.
     return (
-      <span className="logo letter" style={{ ...style, fontSize: size * 0.34 }}>
-        {id.slice(0, 2).toUpperCase()}
+      (id === 'bitlayer' || id === 'shape' ? paths['coin/' + id] : chainIcon(id)) ||
+      (symbol && !['BTC', 'ETH', 'USDC'].includes(symbol) && tokenIcon(symbol))
+    )
+  }
+  if (id === 'Coinbase' || id === 'Kraken')
+    return 'data:image/svg+xml,' + encodeURIComponent(id === 'Coinbase' ? Coinbase : Kraken)
+  return tokenIcon(id)
+}
+
+export function Logo({
+  id,
+  size = 36,
+  chain = false,
+  fallback,
+}: {
+  id: string
+  size?: number
+  chain?: boolean
+  fallback?: string
+}) {
+  const style = { width: size, height: size }
+  if (chain && (id === 'evm' || id === 'other')) {
+    const Icon = id === 'evm' ? Layers : Wallet
+    return (
+      <span className="logo letter" style={style}>
+        <Icon size={size * 0.58} />
       </span>
     )
-  return <img className="logo" style={style} alt="" src={'data:image/svg+xml,' + encodeURIComponent(svg)} />
+  }
+  const src = picture(id, chain) || (fallback && tokenIcon(fallback))
+  if (src) return <img className="logo" style={style} alt="" src={src} />
+  const label = chain ? network(id)?.symbol || id : id
+  const hue = [...label].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0)
+  return (
+    <span
+      className="logo letter"
+      style={{
+        ...style,
+        fontSize: size * 0.34,
+        color: 'white',
+        background: 'linear-gradient(135deg,hsl(' + hue + ' 65% 48%),hsl(' + (hue + 36) + ' 55% 26%))',
+      }}
+    >
+      {label.slice(0, 2).toUpperCase()}
+    </span>
+  )
 }

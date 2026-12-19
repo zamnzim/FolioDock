@@ -17,7 +17,7 @@ A self-hosted, read-only dashboard for your crypto and DeFi portfolio. Track pub
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.1.0`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.1.1`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
 | Network | Outbound HTTPS is needed for live balances and prices. You can explore the demo without API keys. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.1.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.1.0) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.1.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.1.0-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.1.1 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.1.1) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.1.1-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.1.1-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.1.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.1.1-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.1.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.1.1` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.1.0
+  ghcr.io/zamnzim/foliodock:0.1.1
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -152,12 +152,23 @@ Open **[http://127.0.0.1:3001](http://127.0.0.1:3001)** on your computer. The tu
 ### Set up your portfolio
 
 1. Select **Demo portfolio → My portfolio** on desktop or **Unlock portfolio** on mobile. Enter your server password. The demo uses sample data and your private workspace starts empty.
-2. Go to **Wallets → [Add wallet](docs/screenshots/add-wallet.png)**. Choose a network and paste a public receiving address. Choose **All EVM networks** to follow one address across supported chains.
+2. Go to **Wallets → [Add wallet](docs/screenshots/add-wallet.png)**. Choose a network and enter a [public address or account key](#wallet-inputs). Choose **All EVM networks** to follow one address across supported chains.
 3. Go to **[API keys](docs/screenshots/api-keys.png)** to save credentials for exchanges or data providers. Then open **Exchanges → [Connect exchange](docs/screenshots/connect-exchange.png)** and choose Coinbase or Kraken. Open the account to review its first sync.
 4. Adjust the 30-minute refresh interval in **Settings**. History appears after two snapshots in separate time buckets. Use **⌘K** or **Ctrl+K** to search.
 
 > [!WARNING]
 > Never enter a wallet recovery phrase or wallet private key. Use dedicated read-only exchange keys with trading, transfers and withdrawals disabled.
+
+### Wallet inputs
+
+| Network | What to enter | What to expect |
+| --- | --- | --- |
+| Bitcoin | One mainnet address, or an account-level `xpub`, `ypub` or `zpub` | For an xpub, match the address type in your wallet. The default is Native SegWit (`bc1q`). Choose Nested SegWit (`3`), Legacy (`1`) or Taproot (`bc1p`) if applicable. A ypub selects Nested SegWit and a zpub selects Native SegWit. |
+| Cardano | A `stake1…` address or 56-character stake key hash for the whole account, or a payment address for one address | The stake total includes the associated UTxOs and available rewards once. Adding the payment addresses separately would count overlapping funds twice. |
+| Injective | An `inj1…` account or its corresponding `0x…` address | Liquid INJ appears in Assets. Open **DeFi positions** to see delegated INJ, unbonding amounts and pending INJ rewards. |
+| NEAR | An account name, a 64-character hexadecimal implicit address, or a public `ed25519:…` key | A public key resolves to its implicit address. Enter the account name for a named account. |
+
+Bitcoin discovery runs on your server. The extended public key stays in your encrypted workspace. Explorers receive batches of derived addresses and can link them. Avoid separately tracking addresses covered by the same extended key. Each receiving and change branch stops after 20 consecutive addresses without activity. A safety limit of 500 addresses per branch and a time budget keep very large scans bounded. An incomplete scan leaves the last saved balance in place.
 
 ## Configuration
 
@@ -251,22 +262,25 @@ Select any screenshot to open the full-size image. All balances and positions co
 <details>
 <summary>Supported networks, exchanges and DeFi coverage</summary>
 
-For UTXO networks, add each receiving and change address you want to follow. FolioDock uses public addresses without Ledger device pairing or extended-key discovery.
+For UTXO networks other than Bitcoin, add each receiving and change address you want to follow. No Ledger device pairing is required. See [Wallet inputs](#wallet-inputs) for Bitcoin account discovery.
 
 The network picker includes 167 entries derived from Ledger's currency catalog and an **Other network** option. Catalog entries are address-book choices. Automatic sync depends on the chain, address format, provider plan and protocol. FolioDock does not provide universal Ledger or DeFi coverage. Some networks, especially privacy chains, cannot expose balances from a public address alone.
 
 | Source | What FolioDock reads |
 | --- | --- |
 | All EVM networks | [DeBank Cloud Pro](https://docs.cloud.debank.com/en/readme/api-pro-reference/user) for core wallet tokens and net protocol positions when configured. Otherwise [Zerion](https://developers.zerion.io/supported-blockchains) for indexed wallet tokens and protocol positions. Without either indexer, native balances on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain and Avalanche C-Chain. |
-| Single EVM chain | [Zerion positions](https://developers.zerion.io/api-reference/wallets/get-wallet-fungible-positions) on indexed chains when configured. Otherwise [Etherscan V2](https://docs.etherscan.io/) native balances where allowed by your plan, with public RPC fallback on selected networks. DeBank is used for the aggregate EVM option only. |
+| Single EVM chain | [Zerion positions](https://developers.zerion.io/api-reference/wallets/get-wallet-fungible-positions) on indexed chains when configured. Otherwise [Etherscan V2](https://docs.etherscan.io/) where your plan allows, with [public RPCs on 52 chains](shared/evm.ts). On 12 chains, FolioDock also checks Blockscout for native balance fallback and ERC-20s with a contract-specific price. Unpriced ERC-20s are skipped in this public scan. DeBank is used for the aggregate EVM option only. |
 | Solana | Public RPC for SOL and SPL Token / Token-2022 accounts, or [Helius](https://www.helius.dev/solana-token-apis) for enriched token metadata and available prices. Without Helius, unknown mints may appear by address. |
 | Solana DeFi | Native stake accounts and [Kamino portfolio](https://api.kamino.finance/documentation/) including lending, liquidity, and vaults by default. Configuring [Vybe Portfolio](https://docs.vybenetwork.com/docs/solana-defi-positions-api) replaces that DeFi scan with broader indexed coverage. Vybe requires a separate paid entitlement. |
-| Bitcoin and other networks | Confirmed BTC at one address via Blockstream. Native balances through chain-specific APIs for XRP, TRON, Cardano, Stellar, Algorand, Sui, Aptos, Tezos, NEAR, TON, Kaspa and VeChain. Selected Cosmos chains via Cosmos Directory and UTXO chains via Blockchair. See [network configuration](shared/model.ts). |
+| Bitcoin | Confirmed balances from Blockstream, mempool.space, Trezor Blockbook or BlockCypher. Extended keys also use Blockchain.com for batched transaction history checks. See [discovery logic](server/bitcoin.ts). |
+| Cardano and NEAR | [Koios](https://developers.cardano.org/docs/get-started/koios/) for Cardano accounts and payment addresses. NEAR mainnet RPC, FastNEAR or NearBlocks for account balances. |
+| Cosmos networks | [17 configured networks](shared/model.ts) including Injective. Public REST providers and Cosmos Directory supply native balances, staking delegations, unbonding and pending native rewards where supported. See [endpoints](server/cosmos.ts). |
+| Other networks | Blockchair, Blockbook and BlockCypher for supported UTXO chains. Public APIs for XRP, TRON, Stellar, Algorand, Sui, Aptos, Tezos, TON, Kaspa, VeChain, Hedera, MultiversX, Stacks, Waves, Filecoin and Flow. See [explorers and RPCs](server/explorers.ts). |
 | Coinbase | One [Advanced Trade account connection](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts). Use a Coinbase App ECDSA / ES256 key name and matching API private key in PEM format with View permission only. Includes available and held amounts. |
 | Kraken | One [Kraken Spot API connection](https://docs.kraken.com/exchange/guides/rest/authentication) with Query Funds permission only. Includes Earn balances returned by the Balance endpoint. |
 | Prices | Provider-supplied prices, CoinGecko's USD quotes for mapped assets, and Coinbase exchange rates where available. CoinGecko accepts a Demo key. Unknown prices are excluded from totals and flagged. |
 
-For unsupported assets use **Manual tracking only**, or open an account and select **+ Position**. Enter a quantity and unit price in USD. Use a negative quantity for a liability. For a net USD position, use quantity 1 and the current net value as the unit price, or quantity −1 for net debt. Manual values stay fixed until edited. Check for overlap with receipt tokens or new provider coverage.
+Public explorers can rate-limit or block requests. Check the account’s sync warnings for incomplete or stale balances. For unsupported assets use **Manual tracking only**, or open an account and select **+ Position**. Enter a quantity and unit price in USD. Use a negative quantity for a liability. For a net USD position, use quantity 1 and the current net value as the unit price, or quantity −1 for net debt. Manual values stay fixed until edited. Check for overlap with receipt tokens or new provider coverage.
 
 </details>
 
@@ -322,4 +336,4 @@ The [release workflow](.github/workflows/release.yml) tests a version tag, build
 
 ## Credits
 
-FolioDock is distributed under the [GNU GPL v3](LICENSE). The network catalog was adapted from `@ledgerhq/cryptoassets` 13.56.0 with non-mainnet entries filtered and explorer templates adjusted. Icons use [Web3Icons](https://github.com/0xa3k5/web3icons) and Lucide. See [third-party notices](notices). Product names and logos belong to their respective owners.
+FolioDock is distributed under the [GNU GPL v3](LICENSE). The network catalog was adapted from `@ledgerhq/cryptoassets` 13.56.0 with non-mainnet entries filtered and explorer templates adjusted. FolioDock serves [network and coin icons](notices/Logos.md) locally and uses Lucide for interface controls. See [third-party notices](notices). Product names and logos belong to their respective owners.

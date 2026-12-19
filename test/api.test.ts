@@ -63,6 +63,26 @@ test('Private workspace, address validation, manual DeFi, encryption and persist
   assert.equal((await save('accounts/rename', { id: account, name: 'New' })).json().accounts[0].name, 'New')
   assert.deepEqual((await save('accounts/remove', { id: account })).json().history, [])
   assert.deepEqual((await save('keys/remove', { provider: 'Helius' })).json().keys, [])
+  const xpub =
+    'xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ'
+  const watch = { ...w, network: 'bitcoin', address: xpub, bitcoinType: 'taproot' }
+  assert.equal((await save('wallets', { ...watch, address: 'xprv' + xpub.slice(4) })).statusCode, 400)
+  assert.equal((await save('wallets', watch)).json().accounts[0].bitcoinType, 'taproot')
+  await new Promise((r) => setImmediate(r))
+  assert.equal((await save('wallets', watch)).statusCode, 400)
+  for (const [network, address] of [
+    ['near', 'AB'.repeat(32)],
+    ['near', 'my-account.near'],
+    ['cardano', '00'.repeat(28)],
+    ['sui', '0x' + 'a'.repeat(64)],
+    ['aptos', '0x' + '1'.repeat(64)],
+  ]) {
+    assert.equal((await save('wallets', { ...w, network, address })).statusCode, 200)
+    await new Promise((r) => setImmediate(r))
+  }
+  assert.equal((await save('wallets', { ...w, network: 'near', address: 'ab'.repeat(32) })).statusCode, 400)
+  assert.equal((await save('wallets', { ...w, network: 'other', address: 'ab'.repeat(32) })).statusCode, 400)
+  assert.ok(!readFileSync(join(dir, 'portfolio.enc')).includes(xpub))
   assert.equal((await save('logout', {})).statusCode, 200)
   assert.equal((await state()).statusCode, 401)
 })

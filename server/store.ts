@@ -104,7 +104,12 @@ export async function refresh(s: State, only?: string) {
     let stale = 0
     for (const p of a.positions) {
       const saved = old.get(p.id)
-      if (p.price === null && !p.protocol && saved?.price != null && assetKey(saved) === assetKey(p)) {
+      if (
+        p.price === null &&
+        (!p.protocol || p.coinId) &&
+        saved?.price != null &&
+        assetKey(saved) === assetKey(p)
+      ) {
         p.price = saved.price
         stale++
       }

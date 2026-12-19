@@ -1,3 +1,4 @@
+import { version } from '../package.json'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -367,7 +368,7 @@ function App() {
             )}
           </div>
           <footer>
-            FolioDock v0.1.0 <span>USD · {demo ? 'Demo data' : 'Read-only'}</span>
+            FolioDock v{version} <span>USD · {demo ? 'Demo data' : 'Read-only'}</span>
           </footer>
         </main>
       </div>

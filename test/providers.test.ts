@@ -228,7 +228,7 @@ test('A network outage preserves the previous native balance for that chain', as
     positions: [coin('POL', 12, 'Polygon')],
   }
   mock(t, (url) => {
-    if (url.includes('polygon')) throw Error()
+    if (url.includes('polygon') || url.includes('137.rpc.thirdweb.com')) throw Error()
     return { result: '0x0' }
   })
   const w: string[] = []

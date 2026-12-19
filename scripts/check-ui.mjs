@@ -1,4 +1,5 @@
 import { chromium } from 'playwright'
+import { networks } from '../shared/model.ts'
 import { makeApp } from '../server/app.ts'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -39,6 +40,45 @@ try {
   await text('Add wallet').click()
   await field('Server password', pass)
   await click('Unlock portfolio')
+  await page.locator('.select-network').click()
+  const logos = page.locator('.results img.logo')
+  await logos.first().waitFor()
+  const decoded = await logos.evaluateAll(async (images) => {
+    await Promise.all(images.map((i) => i.decode()))
+    return images.map((i) => i.getAttribute('src'))
+  })
+  assert.equal(decoded.length, networks.length - 2, 'All named networks have a local image')
+  for (const src of [
+    '/icons/chain/base.svg',
+    '/icons/chain/arbitrum-one.svg',
+    '/icons/chain/optimism.svg',
+    '/icons/chain/injective.svg',
+    '/icons/chain/near-protocol.svg',
+  ])
+    assert.ok(decoded.includes(src), src)
+  await field('Find a network', 'Base')
+  await page.locator('.results button').first().click()
+  assert.equal(await page.locator('.select-network img').getAttribute('src'), '/icons/chain/base.svg')
+  await page.locator('.select-network').click()
+  await field('Find a network', 'Bitcoin')
+  await page.locator('.results button').first().click()
+  await field(
+    'Public address or extended public key',
+    'xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ',
+  )
+  await page.getByRole('combobox', { name: 'Bitcoin address type' }).selectOption('taproot')
+  await page.setViewportSize({ width: 375, height: 810 })
+  assert.ok(await page.locator('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth))
+  await page.setViewportSize({ width: 1366, height: 900 })
+  for (const [network, label] of [
+    ['Cardano', 'Payment or stake address'],
+    ['NEAR', 'NEAR account or public key'],
+  ]) {
+    await page.locator('.select-network').click()
+    await field('Find a network', network)
+    await page.locator('.results button').first().click()
+    assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), '')
+  }
   await page.locator('.select-network').click()
   await field('Find a network', 'Solana')
   await page.locator('.results button').first().click()

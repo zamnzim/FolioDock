@@ -195,7 +195,17 @@ function AddWallet() {
     'ripple',
     'other',
   ]
+  const [address, setAddress] = useState('')
+  const [walletName, setWalletName] = useState('')
   const chosen = network(id)!
+  const isXpub = id === 'bitcoin' && address.trim().startsWith('xpub')
+  const labels: Record<string, [string, string]> = {
+    bitcoin: ['Public address or extended public key', 'bc1…, 1…, 3…, xpub, ypub or zpub'],
+    near: ['NEAR account or public key', 'name.near, 64 hex characters or ed25519:…'],
+    cardano: ['Payment or stake address', 'addr1…, stake1… or stake key hash'],
+    injective: ['Public address', 'inj1… or 0x…'],
+  }
+  const [label, placeholder] = labels[id] ?? ['Public address', chosen.evm ? '0x…' : 'Paste public address']
   const list = [
     ...recommended.map((id) => network(id)!),
     ...networks.filter((n) => !recommended.includes(n.id)),
@@ -205,7 +215,13 @@ function AddWallet() {
       onSubmit={form((f) =>
         submit(
           'wallets',
-          { name: f.get('name'), address: f.get('address'), network: id, manualOnly: f.has('manual') },
+          {
+            name: f.get('name'),
+            address: f.get('address'),
+            network: id,
+            manualOnly: f.has('manual'),
+            bitcoinType: isXpub ? f.get('bitcoinType') : undefined,
+          },
           (accounts) => {
             open(null)
             go('account/' + accounts.at(-1)!.id)
@@ -237,12 +253,13 @@ function AddWallet() {
               )
               .map((n) => (
                 <Row
-                  icon={<Logo id={n.symbol || '+'} size={28} />}
+                  icon={<Logo id={n.id} chain size={28} />}
                   key={n.id}
                   title={n.name}
                   subtitle={n.symbol}
                   active={n.id === id}
                   onClick={() => {
+                    if (id !== n.id) setAddress('')
                     setId(n.id)
                     choose(false)
                     setFilter('')
@@ -259,7 +276,7 @@ function AddWallet() {
           <div className="field">
             Network
             <button type="button" className="select-network" onClick={() => choose(true)}>
-              <Logo id={chosen.symbol || '+'} size={24} />
+              <Logo id={chosen.id} chain size={24} />
               {chosen.name}
               <ChevronsUpDown size={16} />
             </button>
@@ -267,19 +284,45 @@ function AddWallet() {
           <p className="hint">{coverage(id)}</p>
           <label>
             Wallet name
-            <input name="name" placeholder="e.g. Ledger Nano X" maxLength={60} required />
+            <input
+              name="name"
+              value={walletName}
+              onChange={(e) => setWalletName(e.target.value)}
+              placeholder="e.g. Ledger Nano X"
+              maxLength={60}
+              required
+            />
           </label>
           <label>
-            Public address
+            {label}
             <input
               name="address"
-              placeholder={chosen.evm ? '0x…' : 'Paste public address'}
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder={placeholder}
               autoComplete="off"
               spellCheck={false}
               maxLength={256}
               required
             />
           </label>
+          {isXpub && (
+            <label>
+              Bitcoin address type
+              <select name="bitcoinType" defaultValue="native">
+                <option value="native">Native SegWit (bc1q…)</option>
+                <option value="nested">Nested SegWit (3…)</option>
+                <option value="legacy">Legacy (1…)</option>
+                <option value="taproot">Taproot (bc1p…)</option>
+              </select>
+            </label>
+          )}
+          {id === 'bitcoin' && /^[xyz]pub/.test(address.trim()) && (
+            <p className="hint">
+              Only derived addresses go to explorers. These requests can link addresses in your account. Keep
+              your extended key private.
+            </p>
+          )}
           <label className="check">
             <input type="checkbox" name="manual" /> Manual tracking only
           </label>
@@ -785,7 +828,7 @@ function Content({ m }: { m: Modal }) {
       return (
         <div className="options">
           <div className="identity">
-            <Logo id={p.protocol!} />
+            <Logo id={p.protocol!} fallback={p.symbol} />
             <div>
               <h3>{p.symbol}</h3>
               <small>
@@ -797,6 +840,11 @@ function Content({ m }: { m: Modal }) {
           <p>
             {p.name} {p.apy != null ? ' · ' + p.apy.toFixed(2) + '% APY' : ''}
           </p>
+          {p.coinId && (
+            <p>
+              {hidden ? '••••' : quantity(p.quantity)} {p.symbol}
+            </p>
+          )}
           <Row
             icon={<AccountIcon a={a} />}
             title={a.name}

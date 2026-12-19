@@ -1,130 +1,19 @@
 import {
   network,
   networks,
-  blockchair,
-  cosmos,
   publicEvm,
   stripAddress,
   type Account,
   type Network,
   type Position,
 } from '../shared/model.ts'
-import { coin, num, post, ProviderError, request, rpc, type Keys } from './providers.ts'
+import { coin, num, firstAvailable, ProviderError, request, rpc, type Keys } from './providers.ts'
 
+import { normalizeAddress } from './addresses.ts'
+import { blockscout } from '../shared/evm.ts'
+import { nativeBalance } from './explorers.ts'
+export { nativeBalance }
 const enc = encodeURIComponent
-function unavailable(): never {
-  throw new ProviderError('No automatic balance for this network. Add positions manually.')
-}
-
-export async function nativeBalance(n: Network, address: string, keys: Keys): Promise<Position[]> {
-  const id = n.id,
-    a = enc(address)
-  const amount = async () => {
-    if (Object.hasOwn(blockchair, id)) {
-      const r = await request(
-        'https://api.blockchair.com/' +
-          blockchair[id] +
-          '/dashboards/address/' +
-          a +
-          (keys.Blockchair ? '?key=' + enc(keys.Blockchair.key) : ''),
-      )
-      const [row] = Object.values(r.data) as { address: { balance: number } }[]
-      return num(row.address.balance) / 1e8
-    }
-    if (Object.hasOwn(cosmos, id)) {
-      const [chain, denom, decimals] = cosmos[id]
-      const r = await request(
-        'https://rest.cosmos.directory/' +
-          chain +
-          '/cosmos/bank/v1beta1/balances/' +
-          a +
-          '/by_denom?denom=' +
-          denom,
-      )
-      return num(r.balance.amount) / 10 ** decimals
-    }
-    switch (id) {
-      case 'bitcoin': {
-        const r = await request('https://blockstream.info/api/address/' + a)
-        return (num(r.chain_stats.funded_txo_sum) - num(r.chain_stats.spent_txo_sum)) / 1e8
-      }
-      case 'ripple':
-        return (
-          num(
-            (
-              await rpc('https://s1.ripple.com:51234/', 'account_info', [
-                { account: address, ledger_index: 'validated' },
-              ])
-            ).account_data.Balance,
-          ) / 1e6
-        )
-      case 'tron':
-        return num((await request('https://api.trongrid.io/v1/accounts/' + a)).data[0].balance) / 1e6
-      case 'cardano':
-        return (
-          num(
-            (await post('https://api.koios.rest/api/v1/address_info', { _addresses: [address] }))[0].balance,
-          ) / 1e6
-        )
-      case 'stellar':
-        return num(
-          (await request('https://horizon.stellar.org/accounts/' + a)).balances.find(
-            (b: { asset_type: string }) => b.asset_type === 'native',
-          ).balance,
-        )
-      case 'sui':
-        return (
-          num(
-            (await rpc('https://fullnode.mainnet.sui.io:443', 'suix_getBalance', [address, '0x2::sui::SUI']))
-              .totalBalance,
-          ) / 1e9
-        )
-      case 'aptos':
-        return (
-          num(
-            (
-              await post('https://api.mainnet.aptoslabs.com/v1/view', {
-                function: '0x1::coin::balance',
-                type_arguments: ['0x1::aptos_coin::AptosCoin'],
-                arguments: [address],
-              })
-            )[0],
-          ) / 1e8
-        )
-      case 'tezos':
-        return num((await request('https://api.tzkt.io/v1/accounts/' + a)).balance) / 1e6
-      case 'near':
-        return (
-          num(
-            (
-              await rpc('https://rpc.mainnet.near.org', 'query', {
-                request_type: 'view_account',
-                account_id: address,
-                finality: 'final',
-              })
-            ).amount,
-          ) / 1e24
-        )
-      case 'ton':
-        return (
-          num((await request('https://toncenter.com/api/v2/getAddressBalance?address=' + a)).result) / 1e9
-        )
-      case 'algorand':
-        return (
-          num(
-            (await request('https://mainnet-api.algonode.cloud/v2/accounts/' + a + '?exclude=all')).amount,
-          ) / 1e6
-        )
-      case 'kaspa':
-        return num((await request('https://api.kaspa.org/addresses/' + a + '/balance')).balance) / 1e8
-      case 'vechain':
-        return num((await request('https://mainnet.vechain.org/accounts/' + a)).balance) / 1e18
-      default:
-        return unavailable()
-    }
-  }
-  return [coin(n.symbol, await amount(), n.name, n.name)]
-}
 
 const zerionIds: Record<string, string> = {
   bsc: 'binance-smart-chain',
@@ -170,7 +59,7 @@ export async function zerion(n: Network, address: string, key: string) {
 }
 
 async function evmCoin(n: Network, address: string, keys: Keys, warnings: string[]) {
-  if (!n.chain) unavailable()
+  if (!n.chain) throw new ProviderError('No EVM chain ID configured.')
   let raw: number | undefined
   if (keys.Etherscan) {
     const q = new URLSearchParams({
@@ -182,16 +71,71 @@ async function evmCoin(n: Network, address: string, keys: Keys, warnings: string
       apikey: keys.Etherscan.key,
     })
     const r = await request('https://api.etherscan.io/v2/api?' + q).catch(() => null)
-    if (r?.status === '1') raw = num(r.result)
+    if (r?.status === '1' && typeof r.result === 'string' && /^\d+$/.test(r.result)) raw = num(r.result)
     else warnings.push('Etherscan could not read ' + n.name + '. Check your plan and key.')
   }
   if (raw === undefined) {
-    const host = publicEvm[n.chain]
-    if (!host)
-      throw new ProviderError('No public RPC configured. Try Zerion or Etherscan for ' + n.name + '.')
-    raw = num(await rpc('https://' + host, 'eth_getBalance', [address, 'latest']))
+    const readers = (publicEvm[n.chain] ?? []).map((host) => async () => {
+      const result = await rpc('https://' + host, 'eth_getBalance', [address, 'latest'])
+      if (typeof result !== 'string' || !/^0x[0-9a-f]+$/i.test(result))
+        throw new ProviderError('Invalid RPC balance.')
+      return num(result)
+    })
+    const explorer = blockscout[n.chain]
+    if (explorer)
+      readers.push(async () => {
+        const data = await request('https://' + explorer + '/api/v2/addresses/' + enc(address))
+        return num(data.coin_balance)
+      })
+    raw = await firstAvailable(n.name, readers)
   }
-  return coin(n.symbol, raw / (n.id === 'arc' ? 1e6 : 1e18), n.name)
+  return coin(n.symbol, raw / 1e18, n.name)
+}
+
+// Blockscout reports contract-specific quotes. Never assign a price or identity
+// from a ticker supplied by an arbitrary token contract.
+async function explorerTokens(n: Network, address: string, host: string): Promise<Position[]> {
+  const rows = await request('https://' + host + '/api/v2/addresses/' + enc(address) + '/token-balances', {
+    signal: AbortSignal.timeout(4500),
+  })
+  if (!Array.isArray(rows)) throw new ProviderError('Incomplete explorer response.')
+  const tokens = new Map<string, Position>()
+  for (const row of rows) {
+    const token = row?.token
+    if (
+      token?.type !== 'ERC-20' ||
+      token.is_spam ||
+      row.is_spam ||
+      /spam|scam|blacklist/i.test(token.reputation)
+    )
+      continue
+    const contract = String(token.address_hash ?? token.address ?? '').toLowerCase()
+    if (!/^0x[0-9a-f]{40}$/.test(contract) || /^0x0{40}$/.test(contract)) continue
+    const decimals = Number(token.decimals)
+    const price = Number(token.exchange_rate)
+    if (
+      token.decimals == null ||
+      token.decimals === '' ||
+      !Number.isInteger(decimals) ||
+      decimals < 0 ||
+      decimals > 36 ||
+      !(price > 0)
+    )
+      continue
+    const quantity = Number(row.value) / 10 ** decimals
+    if (!(quantity > 0) || !Number.isFinite(quantity * price)) continue
+    const symbol = String(token.symbol || stripAddress(contract)).slice(0, 32)
+    tokens.set(contract, {
+      id: n.id + '-erc20-' + contract,
+      chain: n.name,
+      symbol,
+      name: String(token.name || symbol).slice(0, 100),
+      contract,
+      quantity,
+      price,
+    })
+  }
+  return [...tokens.values()]
 }
 
 export async function evm(
@@ -227,6 +171,22 @@ export async function evm(
       )
     }
   })
+  // Keep the aggregate wallet at seven native lookups. Per-chain wallets can
+  // additionally use a public token index without querying every chain's index.
+  const host = n.chain && blockscout[n.chain]
+  if (host) {
+    try {
+      positions.push(...(await explorerTokens(n, address, host)))
+    } catch {
+      const saved = previous.filter((p) => !p.manual && p.contract && p.id.startsWith(n.id + '-erc20-'))
+      positions.push(...saved)
+      warnings.push(
+        n.name +
+          ' token explorer unavailable. ' +
+          (saved.length ? 'Showing previous token balances.' : 'Only the native balance was checked.'),
+      )
+    }
+  }
   return positions
 }
 
@@ -327,17 +287,34 @@ export async function vybe(address: string, key: string) {
 }
 
 async function solana(address: string, keys: Keys, warnings: string[], previous: Position[]) {
-  const url = keys.Helius
-    ? 'https://mainnet.helius-rpc.com/?api-key=' + enc(keys.Helius.key)
-    : 'https://api.mainnet-beta.solana.com'
-  const positions = await solTokens(address, url, !!keys.Helius)
+  const urls = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com']
+  const helius = keys.Helius && 'https://mainnet.helius-rpc.com/?api-key=' + enc(keys.Helius.key)
+  if (helius) urls.unshift(helius)
+  const positions = await firstAvailable(
+    'Solana tokens',
+    urls.map((url) => async () => {
+      const rows = await solTokens(address, url, url === helius)
+      if (helius && url !== helius) warnings.push('Helius unavailable. Using public Solana RPC.')
+      return rows
+    }),
+  )
   if (keys.Vybe) return [...positions, ...(await vybe(address, keys.Vybe.key))]
   // The stake program stores the withdrawal authority at offset 44.
   try {
-    const staked = await rpc(url, 'getProgramAccounts', [
-      'Stake11111111111111111111111111111111111111',
-      { encoding: 'jsonParsed', filters: [{ dataSize: 200 }, { memcmp: { offset: 44, bytes: address } }] },
-    ])
+    const staked = await firstAvailable(
+      'Stake accounts',
+      urls.map((url) => async () => {
+        const rows = await rpc(url, 'getProgramAccounts', [
+          'Stake11111111111111111111111111111111111111',
+          {
+            encoding: 'jsonParsed',
+            filters: [{ dataSize: 200 }, { memcmp: { offset: 44, bytes: address } }],
+          },
+        ])
+        if (!Array.isArray(rows)) throw new ProviderError('Incomplete stake account list.')
+        return rows
+      }),
+    )
     for (const r of staked) {
       const p = coin('SOL', num(r.account.lamports) / 1e9, 'Solana', 'Solana stake account')
       positions.push({ ...p, id: r.pubkey, protocol: 'Solana', category: 'Staking' })
@@ -360,7 +337,11 @@ export async function wallet(a: Account, keys: Keys, warnings: string[]) {
   const n = network(a.network)!
   if (n.evm) return evm(n, a.address!, keys, warnings, a.positions)
   if (n.id === 'solana') return solana(a.address!, keys, warnings, a.positions ?? [])
-  return nativeBalance(n, a.address!, keys)
+  // Older workspaces can contain unnormalized stake hashes or NEAR public keys.
+  const address = ['cardano', 'injective', 'near'].includes(n.id)
+    ? normalizeAddress(n.id, a.address!)
+    : a.address!
+  return nativeBalance(n, address, keys, warnings, a.positions, a.bitcoinType)
 }
 
 // The Kamino portfolio endpoint reports net USD value after borrowing.
