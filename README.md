@@ -2,14 +2,11 @@
 
 A self-hosted, read-only dashboard for your crypto and DeFi portfolio. Track public wallet addresses, Coinbase and Kraken balances, DeFi positions, daily movers and estimated P&L in one place.
 
-[Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
+[Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Screenshots](#screenshots) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
 
-<details>
-<summary>Preview the dashboard</summary>
+[![Demo portfolio showing the 30-day balance chart, asset allocation and biggest daily movers](docs/screenshots/dashboard.png)](docs/overview.png)
 
-![FolioDock overview with sample holdings, allocation, movers and DeFi positions](docs/overview.png)
-
-</details>
+*Demo portfolio · [View the full dashboard](docs/overview.png) · [Explore desktop and mobile screenshots](#screenshots)*
 
 ## Quick start
 
@@ -151,8 +148,8 @@ Open **[http://127.0.0.1:3001](http://127.0.0.1:3001)** on your computer. The tu
 ### Set up your portfolio
 
 1. Select **Demo portfolio → My portfolio** on desktop or **Unlock portfolio** on mobile. Enter your server password. The demo uses sample data and your private workspace starts empty.
-2. Go to **Wallets → Add wallet**. Choose a network and paste a public receiving address. Choose **All EVM networks** to follow one address across supported chains.
-3. Go to **API keys** to save credentials for exchanges or data providers. Then open **Exchanges → Connect exchange** and choose Coinbase or Kraken. Open the account to review its first sync.
+2. Go to **Wallets → [Add wallet](docs/screenshots/add-wallet.png)**. Choose a network and paste a public receiving address. Choose **All EVM networks** to follow one address across supported chains.
+3. Go to **[API keys](docs/screenshots/api-keys.png)** to save credentials for exchanges or data providers. Then open **Exchanges → [Connect exchange](docs/screenshots/connect-exchange.png)** and choose Coinbase or Kraken. Open the account to review its first sync.
 4. Adjust the 30-minute refresh interval in **Settings**. History appears after two snapshots in separate time buckets. Use **⌘K** or **Ctrl+K** to search.
 
 > [!WARNING]
@@ -231,6 +228,22 @@ Back up first. Check the [latest release](https://github.com/zamnzim/FolioDock/r
 | `/data/access-code` is missing | If you set `FOLIODOCK_PASSWORD`, sign in with that password. Otherwise check the container logs and volume permissions. |
 | Startup fails after an update | Confirm the original volume is mounted at `/data` and the original password settings are still in use. |
 | Dashboard shows sample balances | Unlock **My portfolio**. A restart ends active browser sessions. |
+
+## Screenshots
+
+Select any screenshot to open the full-size image. All balances and positions come from the demo portfolio.
+
+| Asset holdings | DeFi positions |
+| :---: | :---: |
+| [![Coin balances, USD values and 24-hour price charts](docs/screenshots/assets.png)](docs/screenshots/assets.png) | [![Protocol allocation and yields for Lido, Aave, Jupiter and Uniswap](docs/screenshots/defi.png)](docs/screenshots/defi.png) |
+| **Wallet by network** | **Exchange by asset** |
+| [![Seven-day wallet history and balances on Ethereum, Base and Arbitrum](docs/screenshots/wallet.png)](docs/screenshots/wallet.png) | [![Three months of Coinbase balance history and allocation across five assets](docs/screenshots/exchange.png)](docs/screenshots/exchange.png) |
+
+### Mobile
+
+| Overview | Wallets | API keys |
+| :---: | :---: | :---: |
+| [![Mobile portfolio overview with allocation and daily movers](docs/screenshots/mobile.png)](docs/screenshots/mobile.png) | [![Bitcoin, EVM and Solana wallet cards with the Add wallet button](docs/screenshots/wallets-mobile.png)](docs/screenshots/wallets-mobile.png) | [![API key setup page for exchanges and data providers with no credentials saved](docs/screenshots/api-keys.png)](docs/screenshots/api-keys.png) |
 
 ## Data coverage
 
