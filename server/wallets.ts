@@ -1,10 +1,11 @@
 import { classify, chainId } from './extra.ts'
 import { heliusItem, heliusNonTransferable, resolveSolanaMints, splPrograms } from './solana-nfts.ts'
-import { scout } from './scout.ts'
+import { scout, scoutHoldings } from './scout.ts'
+import { rpcTokens } from './evm-balances.ts'
 import { checked } from './health.ts'
 import { solanaYield, solanaNames } from './yields.ts'
 import { combinePools, depositDetails, pair, poolValue, type Leg } from './pools.ts'
-import { stocks, stockLogo } from './tokens.ts'
+import { contracts, mints, stocks, stockLogo } from './tokens.ts'
 import {
   network,
   networks,
@@ -112,8 +113,7 @@ async function evmCoin(n: Network, address: string, keys: Keys, warnings: string
         throw new ProviderError('Invalid RPC balance.')
       return num(result)
     })
-    if (keys.Blockscout)
-      readers.unshift(() => scout(n.chain!, enc(address), keys, (d) => num(d.coin_balance)))
+    if (keys.Blockscout) readers.push(() => scout(n.chain!, enc(address), keys, (d) => num(d.coin_balance)))
     const explorer = !keys.Blockscout && blockscout[n.chain]
     if (explorer)
       readers.push(async () => {
@@ -128,10 +128,13 @@ async function evmCoin(n: Network, address: string, keys: Keys, warnings: string
 // Blockscout reports contract-specific quotes. Never assign a price or identity
 // from a ticker supplied by an arbitrary token contract.
 async function explorerTokens(n: Network, address: string, keys: Keys): Promise<Position[]> {
-  const rows = await scout(n.chain!, enc(address) + '/token-balances', keys, (data) => {
-    if (!Array.isArray(data)) throw new ProviderError('Incomplete explorer response.')
-    return data
-  })
+  const original = () =>
+    scout(n.chain!, enc(address) + '/token-balances', keys, (data) => {
+      if (!Array.isArray(data)) throw new ProviderError('Incomplete explorer response.')
+      return data
+    })
+  const pages = () => scoutHoldings(n.chain!, address, keys, 'ERC-20')
+  const rows = await firstAvailable('Token balances', n.chain === 1 ? [pages, original] : [original, pages])
   const tokens = new Map<string, Position>()
   for (const row of rows) {
     const token = row?.token
@@ -162,13 +165,19 @@ async function explorerTokens(n: Network, address: string, keys: Keys): Promise<
       chain: n.name,
       symbol,
       name: String(token.name || symbol).slice(0, 100),
+      tokenDecimals: decimals,
       contract,
       quantity,
       price: price > 0 ? price : null,
     }
     classify(candidate)
     // A known issuer can quote an xStock even when the explorer has no price.
-    if (candidate.price != null || candidate.assetClass === 'stock') tokens.set(contract, candidate)
+    if (
+      candidate.price != null ||
+      candidate.assetClass === 'stock' ||
+      contracts[n.chain!]?.some(([id]) => id === contract)
+    )
+      tokens.set(contract, candidate)
   }
   return [...tokens.values()]
 }
@@ -225,37 +234,33 @@ export async function evm(
     }
   })
   const tokenChains = chains.filter(
-    (c) => c.chain && (keys.Blockscout || ((n.id !== 'evm' || failedIndex) && blockscout[c.chain])),
+    (c) =>
+      c.chain &&
+      (keys.Blockscout || contracts[c.chain] || ((n.id !== 'evm' || failedIndex) && blockscout[c.chain])),
   )
   await Promise.all(
     tokenChains.map(async (c) => {
-      try {
-        positions.push(...(await explorerTokens(c, address, keys)))
-      } catch {
-        const saved = previous.filter(
-          (p) =>
-            !p.manual && !p.protocol && p.assetClass !== 'nft' && p.contract && chainId(p.chain) === c.chain,
-        )
-        positions.push(...saved)
+      const saved = previous.filter(
+        (p) =>
+          !p.manual && !p.protocol && p.assetClass !== 'nft' && p.contract && chainId(p.chain) === c.chain,
+      )
+      const readers: (() => Promise<Position[]>)[] = []
+      if (keys.Blockscout || blockscout[c.chain!]) readers.push(() => explorerTokens(c, address, keys))
+      if (contracts[c.chain!] || saved.length) readers.push(() => rpcTokens(c, address, saved, warnings))
+      const tokens = await firstAvailable('Tokens', readers).catch(() => {
         warnings.push(
           c.name +
             ' token explorer unavailable. ' +
             (saved.length ? 'Showing previous token balances.' : 'Only the native balance was checked.'),
         )
-      }
+        return saved
+      })
+      positions.push(...tokens)
     }),
   )
   return positions
 }
 
-const mints: Record<string, [string, string]> = {
-  VVV4UdRywr7SLafPHzqXwRCw7myXkmgCtitXUvj8g8c: ['VVV', 'Venice Token'],
-  So11111111111111111111111111111111111111112: ['SOL', 'Wrapped SOL'],
-  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: ['USDC', 'USD Coin'],
-  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: ['USDT', 'Tether'],
-  JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: ['JUP', 'Jupiter'],
-  J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn: ['JITOSOL', 'Jito Staked SOL'],
-}
 function spl(
   id: string,
   mint: string,

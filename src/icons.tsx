@@ -79,12 +79,14 @@ export function Logo({
   id,
   size = 36,
   chain = false,
+  nft = false,
   fallback,
   logo,
 }: {
   id: string
   size?: number
   chain?: boolean
+  nft?: boolean
   fallback?: string
   logo?: string
 }) {
@@ -98,12 +100,21 @@ export function Logo({
       </span>
     )
   }
-  const local = picture(id, chain) || (fallback && tokenIcon(fallback))
+  const local = !nft && (picture(id, chain) || (fallback && tokenIcon(fallback)))
   const remote =
     logo && /^(stock|jupiter|kraken|nft)\/[a-zA-Z0-9.-]+$/.test(logo) ? '/api/icons/' + logo : undefined
   const src = logo?.startsWith('stock/') || logo?.startsWith('nft/') ? remote : local || remote
   if (src && src !== failed)
-    return <img onError={() => setFailed(src)} className="logo" style={style} alt="" src={src} />
+    return (
+      <img
+        loading={logo?.startsWith('nft/') ? 'lazy' : undefined}
+        onError={() => setFailed(src)}
+        className="logo"
+        style={style}
+        alt=""
+        src={src}
+      />
+    )
   const label = chain ? network(id)?.symbol || id : id
   const hue = [...label].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0)
   return (

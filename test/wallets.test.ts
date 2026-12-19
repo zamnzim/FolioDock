@@ -222,13 +222,13 @@ test('Invalid RPC data triggers Blockscout without forwarding keys. A real zero 
   const calls = mock(t, (u) =>
     u.hostname.endsWith('blockscout.com') ? { coin_balance: '1000000000000000000' } : { result: 'invalid' },
   )
-  const ps = await wallet(account('base', '0x' + '1'.repeat(40)), { Etherscan: { key } }, [])
+  const ps = await wallet(account('ethereum', '0x' + '1'.repeat(40)), { Etherscan: { key } }, [])
   assert.equal(ps[0].quantity, 1)
   assert.ok(calls.slice(1).every((u) => !u.href.includes(key)))
   t.mock.restoreAll()
-  const zero = mock(t, () => ({ result: '0x0' }))
-  assert.equal((await wallet(account('base', 'address'), {}, []))[0].quantity, 0)
-  assert.equal(zero.filter((u) => !u.pathname.endsWith('/token-balances')).length, 1)
+  const zero = mock(t, (url) => (url.pathname.endsWith('/tokens') ? { items: [] } : { result: '0x0' }))
+  assert.equal((await wallet(account('ethereum', 'address'), {}, []))[0].quantity, 0)
+  assert.equal(zero.filter((u) => !u.pathname.endsWith('/tokens')).length, 1)
 })
 
 test('Failed Blockchair or missing stake data use alternate sources without assuming zero', async (t) => {
@@ -248,7 +248,7 @@ test('Failed Blockchair or missing stake data use alternate sources without assu
 })
 
 test('Public ERC-20 discovery uses contract-specific prices, filters spam and retains data during outages', async (t) => {
-  const accountOnBase = account('base', '0x' + '1'.repeat(40))
+  const ethereumAccount = account('ethereum', '0x' + '1'.repeat(40))
   let outage = false
   const contract = '0x' + 'a'.repeat(40)
   const token = { type: 'ERC-20', address_hash: contract, decimals: '6', symbol: 'ETH', exchange_rate: '2' }
@@ -271,13 +271,13 @@ test('Public ERC-20 discovery uses contract-specific prices, filters spam and re
           ]
       : { result: '0x0' },
   )
-  accountOnBase.positions = await wallet(accountOnBase, {}, [])
-  assert.equal(accountOnBase.positions.length, 2)
-  assert.equal(accountOnBase.positions[1].contract, contract)
-  assert.equal(accountOnBase.positions[1].coinId, undefined)
-  assert.equal(sum(accountOnBase.positions), 2.5)
+  ethereumAccount.positions = await wallet(ethereumAccount, {}, [])
+  assert.equal(ethereumAccount.positions.length, 2)
+  assert.equal(ethereumAccount.positions[1].contract, contract)
+  assert.equal(ethereumAccount.positions[1].coinId, undefined)
+  assert.equal(sum(ethereumAccount.positions), 2.5)
   outage = true
   const w: string[] = []
-  assert.equal(sum(await wallet(accountOnBase, {}, w)), 2.5)
+  assert.equal(sum(await wallet(ethereumAccount, {}, w)), 2.5)
   assert.match(w[0], /previous token balances/)
 })

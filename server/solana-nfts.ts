@@ -72,13 +72,20 @@ export function heliusItem(item: any) {
     collection?.name || meta?.symbol,
     item.content?.files?.[0]?.cdn_uri || item.content?.links?.image,
   )
+  if (!p.artUrl && item.content?.json_uri) Object.assign(p, artwork(item.content.json_uri, true))
   if (nonTransferable) p.nonTransferable = true
   return p
 }
 
 type Extension = {
   extension: string
-  state?: { name?: string; symbol?: string; mint?: string; additionalMetadata?: [string, string][] }
+  state?: {
+    name?: string
+    symbol?: string
+    uri?: string
+    mint?: string
+    additionalMetadata?: [string, string][]
+  }
 }
 type MintInfo = {
   isInitialized?: boolean
@@ -121,6 +128,7 @@ function collectible(p: Position, info: MintInfo) {
   const bound = nonTransferable && field('soulbound') === 'true'
   if (!bound && !(info.supply === '1' && info.mintAuthority === null && p.quantity === 1)) return
   const item = solItem(mint, meta?.name || p.name, field('collection') || meta?.symbol)
+  if (meta?.uri) Object.assign(item, artwork(meta.uri, true))
   item.quantity = p.quantity
   if (nonTransferable) item.nonTransferable = true
   return item

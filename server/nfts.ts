@@ -6,10 +6,11 @@ import {
   networks,
   stripAddress,
 } from '../shared/model.ts'
+import { rpcNfts } from './evm-balances.ts'
 import { blockscout } from '../shared/evm.ts'
 import { request, num, type Keys, firstAvailable, ProviderError } from './providers.ts'
 import { checked } from './health.ts'
-import { scout } from './scout.ts'
+import { scout, scoutHoldings } from './scout.ts'
 import { artwork, stocks } from './tokens.ts'
 import { mintPattern, solItem } from './solana-nfts.ts'
 export { heliusItem } from './solana-nfts.ts'
@@ -103,6 +104,7 @@ async function magicItems(address: string) {
 function mergeSolanaItem(owned: Position | undefined, market: Position) {
   if (!owned) return market
   const item = { ...owned, ...market, quantity: owned.quantity }
+  if (market.artUrl) delete item.artMetadata
   if (market.name === stripAddress(market.contract!)) item.name = owned.name
   if (market.collection === 'Solana NFT') {
     item.collection = owned.collection
@@ -143,6 +145,7 @@ async function solanaItems(
       (token.quantity === 1 || saved.nonTransferable)
     ) {
       const p = solItem(saved.contract, saved.name, saved.collection, saved.artUrl)
+      if (saved.artMetadata) Object.assign(p, artwork(saved.artUrl, true))
       p.nonTransferable = token.nonTransferable || saved.nonTransferable
       p.quantity = token.quantity
       owned.set(saved.contract, p)
@@ -212,38 +215,56 @@ async function seaItems(n: Network, address: string, key: string) {
   throw new ProviderError('OpenSea pagination limit reached.')
 }
 async function scoutItems(n: Network, address: string, keys: Keys) {
-  const output: Position[] = []
-  let params = new URLSearchParams()
-  for (let i = 0; i < 20; i++) {
-    params.set('type', 'ERC-721,ERC-1155')
-    const page = await scout(
-      n.chain!,
-      enc(address) + '/nft',
-      keys,
-      (data) => {
-        if (!Array.isArray(data.items)) throw new ProviderError('Invalid NFT list.')
-        return data
-      },
-      params,
-    )
-    for (const t of page.items) {
-      if (t.is_spam || t.token?.is_spam || /spam|scam/i.test(t.token?.reputation)) continue
-      const p = evmItem(
-        n,
-        t.token?.address_hash ?? t.token?.address,
-        t.id,
-        t.metadata?.name,
-        t.token?.name,
-        t.value ?? t.balance,
-        t.image_url || t.metadata?.image,
+  const direct = async () => {
+    const output: Position[] = []
+    let params = new URLSearchParams()
+    for (let i = 0; i < 20; i++) {
+      params.set('type', 'ERC-721,ERC-1155')
+      const page = await scout(
+        n.chain!,
+        enc(address) + '/nft',
+        keys,
+        (data) => {
+          if (!Array.isArray(data.items)) throw new ProviderError('Invalid NFT list.')
+          return data
+        },
+        params,
       )
-      if (p) output.push(p)
+
+      output.push(...page.items)
+      if (!page.next_page_params) return output
+      params = new URLSearchParams(page.next_page_params)
+      params.delete('apikey')
     }
-    if (!page.next_page_params) return output
-    params = new URLSearchParams(page.next_page_params)
-    params.delete('apikey')
+    throw new ProviderError('Blockscout pagination limit reached.')
   }
-  throw new ProviderError('Blockscout pagination limit reached.')
+  const holdings = async () => {
+    const items = await scoutHoldings(n.chain!, address, keys, 'ERC-721,ERC-1155')
+    return items.map((t) => {
+      const id = t.token_id ?? t.token_instance?.id
+      if (id == null) throw new ProviderError('Incomplete token identifiers.')
+      return { ...t.token_instance, id, token: t.token, value: t.value, is_spam: t.is_spam }
+    })
+  }
+  const rows = await firstAvailable<any[]>(
+    'Blockscout NFTs',
+    n.chain === 1 ? [holdings, direct] : [direct, holdings],
+  )
+  const output: Position[] = []
+  for (const t of rows) {
+    if (t.is_spam || t.token?.is_spam || /spam|scam/i.test(t.token?.reputation)) continue
+    const p = evmItem(
+      n,
+      t.token?.address_hash ?? t.token?.address,
+      t.id,
+      t.metadata?.name,
+      t.token?.name,
+      t.value ?? t.balance,
+      t.image_url || t.metadata?.image,
+    )
+    if (p) output.push(p)
+  }
+  return output
 }
 async function indexedItems(n: Network, address: string, key: string) {
   const id =
@@ -329,9 +350,10 @@ export async function nftPositions(a: Account, keys: Keys, base: Position[], war
   if (!n.evm) return []
   const chains =
     n.id === 'evm'
-      ? (keys.OpenSea || keys.Blockscout || keys.Zerion ? [1, 8453, 42161, 10, 137, 56, 43114] : [1]).map(
-          (id) => networks.find((c) => c.chain === id)!,
-        )
+      ? (keys.OpenSea || keys.Blockscout || keys.Zerion || previous.some((p) => p.chain !== 'Ethereum')
+          ? [1, 8453, 42161, 10, 137, 56, 43114]
+          : [1]
+        ).map((id) => networks.find((c) => c.chain === id)!)
       : [n]
   const output = new Map<string, Position>()
   for (let i = 0; i < chains.length; i += 3)
@@ -343,10 +365,22 @@ export async function nftPositions(a: Account, keys: Keys, base: Position[], war
         if (keys.Zerion)
           readers.push(() => checked('Zerion', () => indexedItems(chain, address, keys.Zerion!.key)))
         if (keys.Blockscout || blockscout[chain.chain!]) readers.push(() => scoutItems(chain, address, keys))
-        if (!readers.length) return
-        const list = await firstAvailable('NFTs', readers).catch(() => {
-          warnings.push(chain.name + ' NFT discovery failed. Saved items may be stale.')
-          return previous.filter((p) => p.chain === chain.name)
+        const saved = previous.filter((p) => p.chain === chain.name)
+        if (!readers.length && !saved.length) return
+        const list = await firstAvailable('NFTs', readers).catch(async () => {
+          if (saved.length) {
+            const checked = await rpcNfts(chain, address, saved, warnings).catch(() => null)
+            if (checked) {
+              warnings.push(
+                chain.name + ' NFT discovery unavailable. Only previously saved items were checked.',
+              )
+              return checked
+            }
+          }
+          warnings.push(
+            chain.name + ' NFT discovery failed.' + (saved.length ? ' Saved items may be stale.' : ''),
+          )
+          return saved
         })
         for (const p of list) output.set(p.id, p)
       }),

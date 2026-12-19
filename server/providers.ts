@@ -5,7 +5,13 @@ import { type Position, type Provider } from '../shared/model.ts'
 
 export type Key = { key: string; secret?: string }
 export type Keys = Partial<Record<Provider, Key>>
-export class ProviderError extends Error {}
+export class ProviderError extends Error {
+  status?: number
+  constructor(message: string, status?: number) {
+    super(message)
+    this.status = status
+  }
+}
 
 // Each provider validates its response before it can win. Zero is a valid balance.
 export async function firstAvailable<T>(label: string, readers: (() => Promise<T>)[]): Promise<T> {
@@ -30,11 +36,13 @@ export async function request(url: string, options: RequestInit = {}) {
     if (!r.ok) {
       report(
         provider,
-        [401, 403].includes(r.status)
-          ? 'Access denied (HTTP ' + r.status + ')'
-          : r.status === 429
-            ? 'Rate limit reached (HTTP 429)'
-            : 'HTTP ' + r.status,
+        provider === 'Blockscout' && r.status === 402
+          ? 'HTTP 402. Check your Blockscout PRO key and remaining credits.'
+          : [401, 403].includes(r.status)
+            ? 'Access denied (HTTP ' + r.status + ')'
+            : r.status === 429
+              ? 'Rate limit reached (HTTP 429)'
+              : 'HTTP ' + r.status,
       )
       throw new ProviderError(
         [401, 403].includes(r.status)
@@ -42,6 +50,7 @@ export async function request(url: string, options: RequestInit = {}) {
           : r.status === 429
             ? 'Rate limited. Try again later.'
             : 'Provider returned HTTP ' + r.status + '.',
+        r.status,
       )
     }
     const data = await r.json()

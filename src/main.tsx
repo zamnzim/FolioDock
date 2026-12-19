@@ -78,6 +78,7 @@ function Tide() {
 function App() {
   const [route, setRoute] = useState(path)
   const [live, setLive] = useState<Data | null>(null)
+  const [livePrices, setLivePrices] = useState(false)
   const [demoData, setSample] = useState(sample)
   const [modal, setModal] = useState<Modal | null>(null)
   const [toast, setToast] = useState('')
@@ -130,10 +131,10 @@ function App() {
     const id = setTimeout(() => setToast(''), 3200)
     return () => clearTimeout(id)
   }, [toast, tick])
-  const load = useCallback(async () => {
+  const load = useCallback(async (quotes = false) => {
     const version = inFlight.current
     try {
-      const d = await request('state')
+      const d = await (quotes ? request('prices', {}) : request('state'))
       if (version === inFlight.current) {
         setLive(d)
         setOffline(false)
@@ -151,17 +152,27 @@ function App() {
     void load()
   }, [load])
   useEffect(() => {
-    const id = setInterval(
-      () => {
-        if (!document.hidden) {
-          if (live || offline) void load()
-          setTick((t) => t + 1)
-        }
-      },
-      data.busy ? 900 : 30000,
-    )
-    return () => clearInterval(id)
-  }, [load, !!live, offline, data.busy])
+    if (demo) setLivePrices(false)
+    const quotes = livePrices && !demo && !offline && !data.busy
+    let pending = false
+    async function poll() {
+      if (document.hidden || pending) return
+      pending = true
+      try {
+        if (!demo || offline) await load(quotes)
+        setTick((t) => t + 1)
+      } finally {
+        pending = false
+      }
+    }
+    if (quotes) void poll()
+    const id = setInterval(poll, data.busy ? 900 : quotes ? 15000 : 30000)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [load, demo, offline, data.busy, livePrices])
   useEffect(() => {
     const navigate = () => {
       setModal(null)
@@ -316,6 +327,34 @@ function App() {
                 <Search />
               </button>
               <span className="splitter" />
+              {!demo && (
+                <button
+                  className="live-prices"
+                  role="switch"
+                  aria-label="Live prices"
+                  aria-checked={livePrices}
+                  title={
+                    livePrices
+                      ? offline
+                        ? 'Offline. Prices paused.'
+                        : 'Checking prices every 15 seconds while visible.' +
+                          (data.pricesUpdated
+                            ? ' Last update ' + new Date(data.pricesUpdated).toLocaleTimeString()
+                            : '')
+                      : 'Update market prices every 15 seconds while this tab is visible'
+                  }
+                  onClick={() => {
+                    inFlight.current++
+                    setLivePrices((v) => !v)
+                    notify(livePrices ? 'Live prices paused' : 'Live prices on · Updates every 15 seconds')
+                  }}
+                >
+                  <span aria-hidden="true" />
+                  <span>
+                    Live<span className="prices-label"> prices</span>
+                  </span>
+                </button>
+              )}
               <button
                 className={'sync ' + (offline ? 'warning' : '')}
                 onClick={refresh}
@@ -330,7 +369,7 @@ function App() {
                     : syncing
                       ? 'Refreshing'
                       : recent
-                        ? 'Updated ' + ago(recent).toLowerCase()
+                        ? (livePrices ? 'Balances ' : 'Updated ') + ago(recent).toLowerCase()
                         : 'Refresh'}
                 </span>
               </button>

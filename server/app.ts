@@ -1,3 +1,5 @@
+import type { MarketCache } from './markets.ts'
+import { livePrices } from './live.ts'
 import { testKeys } from './checks.ts'
 import { tokenImage } from './tokens.ts'
 import Fastify from 'fastify'
@@ -86,10 +88,13 @@ export async function makeApp(dir: string, password?: string) {
   const ttl = 12 * 3600
   let busy = false
   let lastAttempt = Date.now()
-  const view = () => ({ ...portfolioView(store.read()), busy })
+  const feeds: MarketCache = new Map()
+  const live = livePrices(feeds)
+  const latest = () => live.read(store.read())
+  const view = () => ({ ...portfolioView(latest()), busy })
   function edit(action: (s: State) => void) {
     if (busy) throw new InputError('A sync is in progress. Try again shortly.')
-    const s = structuredClone(store.read())
+    const s = structuredClone(latest())
     action(s)
     store.save(s)
   }
@@ -97,8 +102,8 @@ export async function makeApp(dir: string, password?: string) {
     if (busy) return
     busy = true
     try {
-      const next = structuredClone(store.read())
-      await refresh(next, only)
+      const next = structuredClone(latest())
+      await refresh(next, only, feeds)
       store.save(next)
       if (!only) lastAttempt = Date.now()
     } finally {
@@ -172,21 +177,36 @@ export async function makeApp(dir: string, password?: string) {
           .read()
           .accounts.flatMap((a) => a.positions)
           .find((p) => p.logo === key)
-        if (!owned) return reply.code(404).send()
-        const image = await tokenImage(key, owned.artUrl).catch(() => null)
+        if (
+          !owned ||
+          (req.params.source === 'nft' && (!store.read().showNftArtwork || owned.assetClass !== 'nft'))
+        )
+          return reply.code(404).send()
+        const image = await tokenImage(key, owned.artUrl, owned.artMetadata).catch(() => null)
         if (!image) return reply.code(404).send()
-        return reply.header('cache-control', 'private, max-age=86400').type(image.type).send(image.bytes)
+        return reply
+          .header(
+            'cache-control',
+            req.params.source === 'nft' ? 'private, no-store' : 'private, max-age=86400',
+          )
+          .type(image.type)
+          .send(image.bytes)
       })
       api.get('/state', async () => view())
+      api.post('/prices', { config: { rateLimit: { max: 60, timeWindow: 60000 } } }, async () => {
+        if (!busy) await live.refresh(store.read())
+        return view()
+      })
       api.post('/sync', { config: { rateLimit: { max: 10, timeWindow: 60000 } } }, async (req) => {
         const input = z.object({ id: id.optional() }).parse(req.body)
         startSync(input.id)
         return view()
       })
       api.post('/settings', async (req) => {
-        const { interval, includeNfts, minimumUsd } = z
+        const { interval, includeNfts, minimumUsd, showNftArtwork } = z
           .object({
             includeNfts: z.boolean().optional(),
+            showNftArtwork: z.boolean().optional(),
             minimumUsd: z.number().finite().min(0).max(1e15).optional(),
             interval: z
               .number()
@@ -197,6 +217,7 @@ export async function makeApp(dir: string, password?: string) {
         edit((s) => {
           s.interval = interval
           if (includeNfts != null) s.includeNfts = includeNfts
+          if (showNftArtwork != null) s.showNftArtwork = showNftArtwork
           if (minimumUsd != null) s.minimumUsd = minimumUsd
         })
         return view()
@@ -226,7 +247,7 @@ export async function makeApp(dir: string, password?: string) {
       api.post('/keys/check', { config: { rateLimit: { max: 3, timeWindow: 60000 } } }, async () => {
         if (busy) throw new InputError('Wait for the current sync to finish.')
         busy = true
-        const next = structuredClone(store.read())
+        const next = structuredClone(latest())
         void testKeys(next)
           .then(() => store.save(next))
           .catch(() => console.error('Unable to save API status.'))

@@ -170,9 +170,9 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
       </div>
       {split && (
         <>
-          {!!data.minimumUsd && (
+          {!!data.minimumUsd && tab !== 'nft' && (
             <div className="nft-note">
-              Showing assets worth {money(data.minimumUsd)} or more.{' '}
+              Showing tokens and stocks worth {money(data.minimumUsd)} or more.{' '}
               <button className="link" onClick={() => open({ kind: 'settings' })}>
                 Edit minimum
               </button>
@@ -224,7 +224,7 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
                 <span aria-hidden className={'nft-cover sample-' + a.symbol} />
               ) : (
                 <span className="nft-cover">
-                  <Logo id={a.symbol} logo={a.logo} size={62} />
+                  <Logo nft key={a.logo} id={a.symbol} logo={a.logo} size={62} />
                 </span>
               )}
               <b>{a.name}</b>
@@ -285,7 +285,7 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
       ) : (
         <Empty
           title={
-            query || data.minimumUsd
+            query || (data.minimumUsd && tab !== 'nft')
               ? 'No matching assets'
               : tab === 'stock'
                 ? 'No stocks yet'
@@ -296,7 +296,7 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
           detail={
             query
               ? 'Try another name or ticker.'
-              : data.minimumUsd
+              : data.minimumUsd && tab !== 'nft'
                 ? 'Lower the minimum asset value in Settings to see more holdings.'
                 : tab === 'nft'
                   ? 'Sync a supported wallet or add an NFT manually from your account.'

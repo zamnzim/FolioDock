@@ -163,6 +163,8 @@ try {
   await page.locator('.big-number').filter({ hasText: '$810.20' }).waitFor()
   await click('Settings')
   await field('Minimum asset value (USD)', '.10')
+  assert.equal(await page.getByLabel('Show NFT artwork').isChecked(), false)
+  await page.getByLabel('Show NFT artwork').check()
   await page.getByLabel('Include NFT values in portfolio totals').check()
   await click('Save settings')
   await page.locator('.big-number').filter({ hasText: '$812.60' }).waitFor()
@@ -179,6 +181,8 @@ try {
   await click('Settings')
   assert.equal(await page.getByLabel('Minimum asset value (USD)').inputValue(), '0.1')
   await field('Minimum asset value (USD)', '0')
+  assert.equal(await page.getByLabel('Show NFT artwork').isChecked(), true)
+  await page.getByLabel('Show NFT artwork').uncheck()
   await page.getByLabel('Include NFT values in portfolio totals').uncheck()
   await click('Save settings')
   await page.getByRole('button', { name: /^Tokens/ }).click()
@@ -271,9 +275,10 @@ try {
   await page.reload()
   await page.locator('.big-number').filter({ hasText: '$0.00' }).waitFor()
   assert.equal(await page.locator('.mover').count(), 0)
-  state.minimumUsd = 0
+  state.minimumUsd = 0.1
   positions.push({
     id: 'badge',
+    logo: 'nft/' + 'a'.repeat(64),
     assetClass: 'nft',
     nonTransferable: true,
     contract: 'B'.repeat(44),
@@ -285,12 +290,39 @@ try {
   })
   await page.reload()
   await page.locator('.mover h3').filter({ hasText: 'EDGE' }).waitFor()
+  let polls = 0
+  await page.route('**/api/prices', (r) => {
+    polls++
+    positions[1].price = 0.02
+    return r.fulfill({ json: portfolioView(state) })
+  })
+  const liveSwitch = page.getByRole('switch', { name: 'Live prices' })
+  assert.equal(await liveSwitch.getAttribute('aria-checked'), 'false')
+  await liveSwitch.click()
+  await page.locator('.big-number').filter({ hasText: '$0.20' }).waitFor()
+  assert.equal(await liveSwitch.getAttribute('aria-checked'), 'true')
+  await liveSwitch.click()
+  assert.equal(await liveSwitch.getAttribute('aria-checked'), 'false')
+  assert.equal(polls, 1)
   await nav('Assets')
   await page.locator('.asset-tabs').waitFor()
   assert.equal(await text('Membership pass').count(), 0)
   await page.getByRole('button', { name: /^NFTs/ }).click()
   await text('Solana · Soulbound').waitFor()
+  assert.equal(await page.locator('.nft-cover img').count(), 0)
+  state.showNftArtwork = true
+  await page.route('**/api/icons/nft/*', (r) =>
+    r.fulfill({
+      body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'),
+      contentType: 'image/gif',
+    }),
+  )
+  await page.reload()
+  await page.locator('.asset-tabs').waitFor()
+  await page.getByRole('button', { name: /^NFTs/ }).click()
+  await page.waitForFunction(() => document.querySelector('.nft-cover img')?.naturalWidth === 1)
   await text('Membership pass').click()
+  await page.waitForFunction(() => document.querySelector('.art-preview img')?.naturalWidth === 1)
   await page
     .locator('dialog')
     .getByText(/Non-transferable · No market price/)

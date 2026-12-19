@@ -321,7 +321,7 @@ test('Multi-edition Token-2022 soulbound badges stay NFTs across ownership, pric
     calls.filter((c) => c.url.pathname.endsWith('/stats') || c.url.hostname === 'api.jup.ag').length,
     0,
   )
-  assert.equal(portfolioView({ ...state, minimumUsd: 0.1 }).accounts[0].positions.length, 0)
+  assert.equal(portfolioView({ ...state, minimumUsd: 0.1 }).accounts[0].positions.length, 1)
   assert.equal(portfolioView({ ...state, minimumUsd: 0 }).accounts[0].positions.length, 1)
   market = false
   owned = false
@@ -451,7 +451,7 @@ test('Solana DAS honors explicit NFT standards and ignores burnt items and ordin
 
 test('OpenSea fails over to Blockscout public while indexers fail over independently, including HTTP 200 provider errors', async (t) => {
   const state: State = {
-    accounts: [account('base')],
+    accounts: [account('ethereum')],
     keys: {
       Zerion: { key: 'hidden' },
       Blockscout: { key: 'hidden' },
@@ -463,7 +463,7 @@ test('OpenSea fails over to Blockscout public while indexers fail over independe
   }
   const calls = mock(t, (u) => {
     if (u.hostname === 'api.etherscan.io') return { status: '0', result: 'Invalid API Key hidden' }
-    if (u.hostname === 'base.blockscout.com') {
+    if (u.hostname === 'eth.blockscout.com') {
       if (u.pathname.endsWith('/nft') && u.searchParams.get('type') === 'ERC-721,ERC-1155')
         return { items: [{ id: '72', token: { address_hash: contract, name: 'Sketch' }, value: '1' }] }
       if (u.pathname.endsWith('/token-balances')) return []
@@ -477,7 +477,7 @@ test('OpenSea fails over to Blockscout public while indexers fail over independe
   assert.ok(!JSON.stringify(state.health).includes('hidden'))
   assert.equal(state.accounts[0].positions.find((p) => p.assetClass === 'nft')?.tokenId, '72')
   assert.equal(sum(state.accounts[0].positions), 123)
-  for (const c of calls.filter((c) => c.url.host === 'base.blockscout.com')) {
+  for (const c of calls.filter((c) => c.url.host === 'eth.blockscout.com')) {
     assert.ok(!c.url.href.includes('hidden'))
     assert.ok(!c.headers.has('authorization'))
     assert.ok(!c.headers.has('x-api-key'))

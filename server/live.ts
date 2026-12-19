@@ -1,0 +1,74 @@
+import { assetKey, day, type Position } from '../shared/model.ts'
+import { monitor } from './health.ts'
+import { prices, type MarketCache } from './markets.ts'
+import { record, type State } from './store.ts'
+
+// Quote updates share the public feeds with full syncs. They do not read
+// wallet balances or private exchange accounts, or write to the volume.
+export function livePrices(feeds: MarketCache) {
+  let current: { base: State; view: State; checked: number } | undefined
+  let pending: Promise<void> | undefined
+  let lastFallback = 0
+  const read = (base: State) => (current?.base === base ? current.view : base)
+  async function update(base: State) {
+    const previous = read(base)
+    const view: State = {
+      ...previous,
+      accounts: structuredClone(previous.accounts),
+      history: previous.history.map((point) => ({ ...point })),
+    }
+    const targets = view.accounts
+      .flatMap((a) => a.positions)
+      .filter(
+        (p) =>
+          !p.manual &&
+          !p.pool &&
+          !p.aggregate &&
+          p.rawQuantity == null &&
+          (p.assetClass === 'nft'
+            ? !!p.floor
+            : !!(p.coinId || p.contract || p.chain === 'Coinbase' || p.chain === 'Kraken')),
+      )
+    const quotes: Position[] = targets.map((p) => ({
+      ...p,
+      price: null,
+      priceSource: undefined,
+      change: undefined,
+    }))
+    const lastSync = Math.max(0, ...base.accounts.map((a) => a.updated ?? 0))
+    const exchangesOnly = Date.now() - Math.max(lastFallback, lastSync) < 120_000
+    await monitor(view, () => prices(quotes, view.keys, feeds, exchangesOnly))
+    if (!exchangesOnly) lastFallback = Date.now()
+    const now = Date.now()
+    const yesterday = view.history.find((p) => p.at >= now - day && p.at < now - day + 3600000)
+    let refreshed = false
+    for (const [i, quote] of quotes.entries()) {
+      if (quote.price == null || !Number.isFinite(quote.price)) continue
+      const item = targets[i]
+      const before = yesterday?.prices[assetKey(item)]
+      if (quote.change != null) item.change = quote.change
+      else if (before && before > 0) item.change = (quote.price / before - 1) * 100
+      else if (item.price && item.change != null)
+        item.change = (quote.price / item.price) * (100 + item.change) - 100
+      item.price = quote.price
+      item.priceSource = quote.priceSource
+      refreshed = true
+    }
+    if (refreshed) {
+      view.pricesUpdated = now
+      record(view, now)
+    }
+    current = { base, view, checked: now }
+  }
+  return {
+    read,
+    async refresh(base: State) {
+      if (pending) return pending
+      if (current?.base === base && Date.now() - current.checked < 12_000) return
+      pending = update(base).finally(() => {
+        pending = undefined
+      })
+      return pending
+    },
+  }
+}

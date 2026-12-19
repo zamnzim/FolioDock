@@ -94,7 +94,7 @@ export const keyInfo: Record<Provider, { detail: string; hint: string; url: stri
   },
   Blockscout: {
     detail: 'EVM balances, tokens and NFTs',
-    hint: 'Add a Blockscout PRO key. If the gateway fails, supported chains retry through the public explorer.',
+    hint: 'Use a Blockscout PRO key from the developer dashboard. HTTP 402 means the gateway requires valid access or more credits. FolioDock never pays for requests.',
     url: 'https://dev.blockscout.com/',
   },
   CryptoCompare: {

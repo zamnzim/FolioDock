@@ -106,13 +106,17 @@ export function coverage(id: string) {
   if (id === 'solana')
     return 'SOL and SPL via public RPC or Helius. Includes native staking and NFTs. Vybe or Kamino supplies DeFi positions.'
   if (id === 'evm')
-    return 'Add DeBank or Zerion for multichain tokens and DeFi. Without either, sync native coins on seven major networks.'
+    return 'Add DeBank or Zerion for multichain tokens and DeFi. Without either, sync native coins on seven networks and check tokens on Ethereum, Base and Polygon.'
   if (n?.chain)
     return (
       'Zerion for indexed tokens and DeFi. ' +
       (publicEvm[n.chain] ? 'Public RPC' : 'Etherscan') +
       ' for native balances where available.' +
-      (blockscout[n.chain] ? ' Also checks for priced ERC-20s on Blockscout.' : '')
+      ([137, 8453].includes(n.chain)
+        ? ' Public RPC checks common and previously discovered tokens. Add an indexer for wider coverage.'
+        : blockscout[n.chain]
+          ? ' Also checks for priced ERC-20s on Blockscout.'
+          : '')
     )
   if (nativeNetworks.includes(id))
     return 'Automatic native balance via a public explorer or RPC. Provider limits may apply.'
@@ -135,6 +139,7 @@ export type Position = {
   nonTransferable?: boolean
   slug?: string
   artUrl?: string
+  artMetadata?: boolean
   collection?: string
   floor?: { symbol: string; amount: number; source: string }
   poolName?: string
@@ -208,6 +213,8 @@ export type Portfolio = {
   interval: number
   minimumUsd?: number
   includeNfts?: boolean
+  showNftArtwork?: boolean
+  pricesUpdated?: number
   health?: Health
 }
 export const inTotal = (p: Position, includeNfts = false) => includeNfts || p.assetClass !== 'nft'

@@ -1,7 +1,7 @@
 import { stripAddress, type Position } from '../shared/model.ts'
 import { coin, request, type Keys } from './providers.ts'
 import { poolValue } from './pools.ts'
-import { stocks, stockSymbols } from './tokens.ts'
+import { contracts, mints, stocks, stockSymbols } from './tokens.ts'
 
 const positive = (v: unknown) =>
   (typeof v === 'number' || typeof v === 'string') && Number.isFinite(Number(v)) && Number(v) > 0
@@ -14,16 +14,18 @@ function apply(p: Position, provider: string, price: unknown, change?: unknown) 
   if (p.change == null && typeof change === 'number' && Number.isFinite(change)) p.change = change
 }
 async function get(url: string, headers: Record<string, string> = {}) {
-  const read = (h: Record<string, string>) =>
-    request(url, { headers: h, signal: AbortSignal.timeout(4500) }).catch(() => null)
-  const data = await read(headers)
-  if (
-    !data &&
-    Object.keys(headers).length &&
-    ['api.coingecko.com', 'api.jup.ag'].includes(new URL(url).hostname)
-  )
-    return read({})
-  return data
+  const read = (h: Record<string, string>) => request(url, { headers: h, signal: AbortSignal.timeout(4500) })
+  try {
+    return await read(headers)
+  } catch (e) {
+    if (
+      [401, 403].includes((e as { status: number }).status) &&
+      Object.keys(headers).length &&
+      ['api.coingecko.com', 'api.jup.ag'].includes(new URL(url).hostname)
+    )
+      return read({}).catch(() => null)
+    return null
+  }
 }
 function groups<T>(list: T[], size: number) {
   const result: T[][] = []
@@ -103,7 +105,10 @@ async function issuer(ps: Position[]) {
 // arbitrary on-chain token, including one with the same symbol as an xStock.
 async function jupiter(ps: Position[], keys: Keys) {
   const sol = ps.filter(
-    (p) => p.chain === 'Solana' && contractKey(p) && (p.price == null || p.rawQuantity != null || !p.coinId),
+    (p) =>
+      p.chain === 'Solana' &&
+      contractKey(p) &&
+      (p.price == null || p.rawQuantity != null || (!p.coinId && !exchangeSource(p))),
   )
   const mints = unique(sol.map((p) => p.contract!)).sort(
     (a, b) => Number(stocks.has(b)) - Number(stocks.has(a)),
@@ -120,6 +125,7 @@ async function jupiter(ps: Position[], keys: Keys) {
   }
   for (const batch of batches) {
     const q = await read('price/v3?ids=' + batch.join(','))
+    if (!q) break
     for (const p of sol) {
       if (!batch.includes(p.contract!)) continue
       const item = q?.[p.contract!]
@@ -129,7 +135,7 @@ async function jupiter(ps: Position[], keys: Keys) {
           Date.parse(scale.newMultiplierEffectiveAt) <= Date.now() ? scale.newMultiplier : scale.multiplier
         if (positive(multiplier)) {
           scaleStock(p, multiplier)
-          if (positive(item.usdPrice)) p.price = null
+          if (positive(item.usdPrice) && !exchangeSource(p)) p.price = null
         }
       }
       apply(p, 'Jupiter', item?.usdPrice, item?.priceChange24h)
@@ -139,7 +145,7 @@ async function jupiter(ps: Position[], keys: Keys) {
     )
     if (!missing.length) continue
     const rows = await read('tokens/v2/search?query=' + missing.join(','))
-    if (!Array.isArray(rows)) continue
+    if (!Array.isArray(rows)) break
     for (const p of sol) {
       if (!missing.includes(p.contract!)) continue
       const t = rows.find((r) => r?.id === p.contract)
@@ -153,44 +159,131 @@ async function jupiter(ps: Position[], keys: Keys) {
   }
 }
 
-async function krakenPrices(ps: Position[]) {
-  const quotes = ps.filter((p) => p.price == null && (p.chain === 'Kraken' || isStock(p)))
-  await Promise.all(
-    [true, false].map(async (stock) => {
-      const matching = quotes.filter((p) => isStock(p) === stock)
-      if (!matching.length) return
-      // Kraken's public ticker includes both modern and legacy pair codes.
-      const data = await get(
-        'https://api.kraken.com/0/public/Ticker' + (stock ? '?asset_class=tokenized_asset' : ''),
-      )
-      const legacy: Record<string, string> = {
-        BTC: 'XXBTZUSD',
-        ETH: 'XETHZUSD',
-        LTC: 'XLTCZUSD',
-        XRP: 'XXRPZUSD',
-        XLM: 'XXLMZUSD',
-        DOGE: 'XDGUSD',
-        XMR: 'XXMRZUSD',
-        ZEC: 'XZECZUSD',
-      }
-      for (const p of matching) {
-        const ticker = data?.result?.[p.symbol + 'USD'] ?? data?.result?.[legacy[p.symbol]]
-        apply(p, 'Kraken', ticker?.c?.[0])
-      }
-    }),
-  )
+// A single cache belongs to one server. These feeds have no credentials or
+// account identifiers, and all open tabs share the same requests.
+type Feed = { until: number; work: Promise<any> }
+export type MarketCache = Map<string, Feed>
+async function feed(url: string, cache: MarketCache, ttl = 14000) {
+  const old = cache.get(url)
+  if (old && old.until > Date.now()) return old.work
+  const entry: Feed = { until: Infinity, work: get(url) }
+  cache.set(url, entry)
+  const result = await entry.work
+  entry.until = Date.now() + (result ? ttl : 60_000)
+  return result
 }
+
+const legacy: Record<string, string> = {
+  BTC: 'XXBTZUSD',
+  ETH: 'XETHZUSD',
+  LTC: 'XLTCZUSD',
+  XRP: 'XXRPZUSD',
+  XLM: 'XXLMZUSD',
+  DOGE: 'XDGUSD',
+  XMR: 'XXMRZUSD',
+  ZEC: 'XZECZUSD',
+}
+const knownDeployments = new Map<string, string>()
+for (const [chain, items] of Object.entries(contracts))
+  for (const [address, symbol] of items) {
+    const network = ({ 1: 'ethereum', 137: 'polygon', 8453: 'base' } as Record<string, string>)[chain]
+    knownDeployments.set(network + ':' + address, symbol)
+  }
+async function deployments(cache: MarketCache) {
+  const data = await feed('https://api.exchange.coinbase.com/currencies', cache, 24 * 3600000)
+  const symbols = new Map(knownDeployments)
+  if (!Array.isArray(data)) return symbols
+  for (const item of data) {
+    if (!/^[A-Z0-9]{2,20}$/.test(item?.id) || !Array.isArray(item.supported_networks)) continue
+    for (const net of item.supported_networks) {
+      const key = contractKey({ chain: String(net?.id), contract: net?.contract_address } as Position)
+      if (key) symbols.set(key, item.id)
+    }
+  }
+  return symbols
+}
+const exchangeSource = (p: Position) => p.priceSource === 'Coinbase' || p.priceSource === 'Kraken'
+async function exchangePrices(ps: Position[], cache: MarketCache) {
+  const symbols = new Map<Position, string>()
+  const unresolved: Position[] = []
+  for (const p of ps) {
+    if (p.symbol === 'USD' && !p.contract) continue
+    if (isStock(p)) symbols.set(p, p.chain === 'Solana' ? stocks.get(p.contract!)![0] : p.symbol)
+    else if (p.contract) {
+      const known = knownDeployments.get(contractKey(p) ?? '')
+      if (known) symbols.set(p, known)
+      else if (p.chain === 'Solana' && Object.hasOwn(mints, p.contract)) symbols.set(p, mints[p.contract][0])
+      else if (contractKey(p)) unresolved.push(p)
+    } else if (p.coinId || p.chain === 'Coinbase' || p.chain === 'Kraken') symbols.set(p, p.symbol)
+  }
+  if (unresolved.length) {
+    const directory = await deployments(cache)
+    for (const p of unresolved) {
+      const ticker = directory.get(contractKey(p)!)
+      if (!ticker) continue
+      symbols.set(p, ticker)
+      if (p.symbol === stripAddress(p.contract!)) p.symbol = ticker
+    }
+  }
+  const stock = Array.from(symbols.keys()).some(isStock)
+  const spot = Array.from(symbols.keys()).some((p) => !isStock(p))
+  const root = 'https://api.kraken.com/0/public/Ticker'
+  const [products, kraken, equities] = await Promise.all([
+    spot
+      ? feed('https://api.coinbase.com/api/v3/brokerage/market/products?product_type=SPOT&limit=1000', cache)
+      : null,
+    spot ? feed(root, cache) : null,
+    stock ? feed(root + '?asset_class=tokenized_asset', cache) : null,
+  ])
+  const usd = new Map<string, { price: number; change?: number }>()
+  if (Array.isArray(products?.products))
+    for (const t of products.products) {
+      if (!t?.product_id?.endsWith('-USD') || t.trading_disabled || t.is_disabled || !positive(t.price))
+        continue
+      const diff = t.price_percentage_change_24h
+      usd.set(t.product_id.slice(0, -4), {
+        price: Number(t.price),
+        change: diff != null && diff !== '' && Number.isFinite(Number(diff)) ? Number(diff) : undefined,
+      })
+    }
+  const missing = new Map<Position, string>()
+  for (const [p, symbol] of symbols) {
+    const market = isStock(p) ? equities?.result : kraken?.result
+    const ticker =
+      market?.[symbol + 'USD'] ?? market?.[legacy[symbol]] ?? market?.[symbol === 'BTC' ? 'XBTUSD' : '']
+    const last = ticker?.c?.[0]
+    const cb = isStock(p) ? undefined : usd.get(symbol)
+    if (positive(last) && (p.chain === 'Kraken' || !cb)) {
+      p.price = Number(last)
+      p.priceSource = 'Kraken'
+    } else if (cb) {
+      p.price = cb.price
+      p.priceSource = 'Coinbase'
+    } else if (!isStock(p)) missing.set(p, symbol)
+    if (cb?.change != null) p.change = cb.change
+  }
+  if (missing.size) {
+    const data = await feed('https://api.coinbase.com/v2/exchange-rates?currency=USD', cache)
+    for (const [p, symbol] of missing) {
+      const rate = data?.data?.rates?.[symbol]
+      if (positive(rate) && positive(1 / Number(rate))) {
+        p.price = 1 / Number(rate)
+        p.priceSource = 'Coinbase'
+      }
+    }
+  }
+}
+
 async function gecko(ps: Position[], keys: Keys) {
   const headers: Record<string, string> = keys.CoinGecko ? { 'x-cg-demo-api-key': keys.CoinGecko.key } : {}
-  const ids = unique(
-    ps.filter((p) => p.coinId && (p.price == null || p.change == null)).map((p) => p.coinId!),
-  )
+  const ids = unique(ps.filter((p) => p.coinId && p.price == null).map((p) => p.coinId!))
   const root = 'https://api.coingecko.com/api/v3/simple/'
   for (const batch of groups(ids, 100)) {
     const data = await get(
       root + 'price?vs_currencies=usd&include_24hr_change=true&ids=' + batch.join(','),
       headers,
     )
+    if (!data) return
     for (const p of ps)
       if (p.coinId && batch.includes(p.coinId)) {
         const item = data?.[p.coinId]
@@ -271,7 +364,12 @@ async function dex(ps: Position[]) {
   }
 }
 
-export async function prices(positions: Position[], keys: Keys) {
+export async function prices(
+  positions: Position[],
+  keys: Keys,
+  cache: MarketCache = new Map(),
+  exchangesOnly = false,
+) {
   const conversions = new Map<string, Position>()
   for (const p of positions)
     if (p.floor && !p.manual) conversions.set(p.floor.symbol, coin(p.floor.symbol, 1, 'Reference'))
@@ -283,9 +381,7 @@ export async function prices(positions: Position[], keys: Keys) {
       (!p.protocol || p.coinId || p.contract || p.chain === 'Kraken'),
   )
   for (const p of ps) if (p.price === 0) p.price = null
-  await jupiter(ps, keys)
-  await krakenPrices(ps)
-  await issuer(ps)
+
   // An LP can have an authoritative net value even if individual token quotes
   // are absent. Fill its components by contract without adding them to NAV.
   const components = positions.flatMap((p) =>
@@ -294,11 +390,17 @@ export async function prices(positions: Position[], keys: Keys) {
       .map((t) => ({ token: t, quote: { ...t, id: t.contract!, chain: p.chain, name: t.symbol } })),
   )
   const targets = [...ps, ...components.map((c) => c.quote)]
-  const pro = keys['DefiLlama Pro']
-  if (pro) await llama(targets, pro.key)
-  if (keys.CryptoCompare) await cryptoCompare(ps, keys.CryptoCompare.key)
-  await gecko(ps, keys)
-  await llama(targets)
+  await exchangePrices(targets, cache)
+  if (!exchangesOnly) {
+    await jupiter(ps, keys)
+    await issuer(ps)
+    const pro = keys['DefiLlama Pro']
+    if (pro) await llama(targets, pro.key)
+    if (keys.CryptoCompare) await cryptoCompare(ps, keys.CryptoCompare.key)
+    await gecko(ps, keys)
+    await llama(targets)
+    await dex(ps)
+  }
   for (const { token, quote } of components) token.price = quote.price
   for (const p of positions) {
     if (!p.pool || (p.price != null && !p.partialPool)) continue
@@ -306,21 +408,6 @@ export async function prices(positions: Position[], keys: Keys) {
     p.price = poolValue(priced)
     p.partialPool = priced.length !== p.pool.length && priced.length > 0
   }
-  const missing = ps.filter(
-    (p) =>
-      p.price == null &&
-      !p.contract &&
-      !isStock(p) &&
-      (p.coinId || p.chain === 'Coinbase' || p.chain === 'Kraken'),
-  )
-  if (missing.length) {
-    const data = await get('https://api.coinbase.com/v2/exchange-rates?currency=USD')
-    for (const p of missing) {
-      const rate = data?.data?.rates?.[p.symbol]
-      if (positive(rate)) apply(p, 'Coinbase', 1 / Number(rate))
-    }
-  }
-  await dex(ps)
   for (const p of positions)
     if (p.floor && !p.manual) {
       const rate = conversions.get(p.floor.symbol)?.price

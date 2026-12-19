@@ -20,6 +20,7 @@ import {
   meetsMinimum,
 } from '../shared/model.ts'
 import { coinbase, kraken, prices, ProviderError, type Keys } from './providers.ts'
+import type { MarketCache } from './markets.ts'
 import { monitor, checked } from './health.ts'
 import type { Health, Position } from '../shared/model.ts'
 import { supplement, classify } from './extra.ts'
@@ -28,6 +29,8 @@ import { wallet } from './wallets.ts'
 export type State = {
   minimumUsd?: number
   includeNfts?: boolean
+  showNftArtwork?: boolean
+  pricesUpdated?: number
   health?: Health
   accounts: Account[]
   keys: Keys
@@ -39,28 +42,30 @@ export type State = {
 export function portfolioView(s: State) {
   const min = s.minimumUsd ?? 0
   const totals = assetTotals(s.accounts)
-  const accounts = !min
-    ? s.accounts
-    : s.accounts.map((a) => {
-        const positions: Position[] = [],
-          hiddenManual: Position[] = []
-        for (const p of a.positions) {
-          if (positionKind(p) !== 'asset' || meetsMinimum(totals.get(assetKey(p))!, min)) positions.push(p)
-          else if (p.manual) hiddenManual.push(p)
-        }
-        return { ...a, positions, hiddenManual }
-      })
+  const accounts = s.accounts.map((a) => {
+    const positions: Position[] = [],
+      hiddenManual: Position[] = []
+    for (const p of a.positions) {
+      if (p.assetClass === 'nft') {
+        const { artUrl, artMetadata, logo, ...item } = p
+        positions.push(s.showNftArtwork ? { ...item, logo } : item)
+      } else if (!min || positionKind(p) !== 'asset' || meetsMinimum(totals.get(assetKey(p))!, min))
+        positions.push(p)
+      else if (p.manual) hiddenManual.push(p)
+    }
+    return { ...a, positions, hiddenManual }
+  })
   const history = s.history.map(({ components, ...point }) => {
     if (!min) return point
     // Pre-upgrade points lack per-asset amounts. Keep their independent staking
     // and DeFi series without mixing unfiltered totals into the portfolio chart.
     const values: Record<string, number> = {},
-      nfts: Record<string, number> = {}
+      nfts: Record<string, number> = { ...point.nfts }
     for (const [id, parts] of Object.entries(components ?? {})) {
       values[id] = (point.defi[id] ?? 0) + (point.staking?.[id] ?? 0)
       nfts[id] = 0
       for (const [amount, total, nft] of parts) {
-        if (!meetsMinimum(total, min)) continue
+        if (!nft && !meetsMinimum(total, min)) continue
         if (nft) nfts[id] += amount
         else values[id] += amount
       }
@@ -74,6 +79,7 @@ export function portfolioView(s: State) {
     keys: Object.keys(s.keys),
     minimumUsd: min,
     includeNfts: s.includeNfts ?? false,
+    showNftArtwork: s.showNftArtwork ?? false,
   }
 }
 export function openStore(dir: string, password?: string) {
@@ -131,10 +137,10 @@ export function record(s: State, now = Date.now()) {
   s.history = [...entries.values()]
 }
 
-export async function refresh(s: State, only?: string) {
-  return monitor(s, () => syncAccounts(s, only))
+export async function refresh(s: State, only?: string, cache?: MarketCache) {
+  return monitor(s, () => syncAccounts(s, only, cache))
 }
-async function syncAccounts(s: State, only?: string) {
+async function syncAccounts(s: State, only?: string, cache?: MarketCache) {
   const selected = s.accounts.filter((a) => !only || a.id === only)
   const previous = new Map(selected.map((a) => [a.id, a.positions]))
   const fresh = new Set<Account>()
@@ -166,6 +172,7 @@ async function syncAccounts(s: State, only?: string) {
   await prices(
     [...fresh].flatMap((a) => a.positions),
     s.keys,
+    cache,
   )
   for (const a of fresh) {
     const old = new Map(previous.get(a.id)?.map((p) => [p.id, p]))
@@ -176,6 +183,7 @@ async function syncAccounts(s: State, only?: string) {
         if (!p.logo) {
           p.logo = saved.logo
           p.artUrl = saved.artUrl
+          p.artMetadata = saved.artMetadata
         }
         if (p.symbol === stripAddress(p.contract)) p.symbol = saved.symbol
         if (p.name === stripAddress(p.contract)) p.name = saved.name
@@ -212,5 +220,8 @@ async function syncAccounts(s: State, only?: string) {
         p.change = (p.price / before - 1) * 100
     }
   }
-  if (fresh.size) record(s)
+  if (fresh.size) {
+    delete s.pricesUpdated
+    record(s)
+  }
 }

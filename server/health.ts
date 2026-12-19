@@ -10,6 +10,9 @@ export async function monitor<T>(state: { health?: Health }, run: () => Promise<
     return await scope.run(current, run)
   } finally {
     state.health = { ...state.health, ...current }
+    // Retire diagnostics from the two discontinued public explorer routes.
+    delete state.health['base.blockscout.com']
+    delete state.health['polygon.blockscout.com']
   }
 }
 const hosts: Record<string, string> = {
@@ -21,6 +24,7 @@ const hosts: Record<string, string> = {
   'mainnet.helius-rpc.com': 'Helius',
   'api.vybenetwork.xyz': 'Vybe',
   'api.jup.ag': 'Jupiter',
+  'api.exchange.coinbase.com': 'Coinbase token directory',
   'api.coingecko.com': 'CoinGecko',
   'api.nearblocks.io': 'NearBlocks',
   'pro-api.llama.fi': 'DefiLlama Pro',
@@ -41,7 +45,7 @@ export function source(url: string) {
   const { hostname, pathname } = new URL(url)
   if (hostname === 'api.kraken.com') return pathname.includes('/private/') ? 'Kraken' : 'Kraken prices'
   if (hostname === 'api.coinbase.com')
-    return pathname.includes('/brokerage/') ? 'Coinbase' : 'Coinbase prices'
+    return pathname.includes('/brokerage/accounts') ? 'Coinbase' : 'Coinbase prices'
   return hosts[hostname] ?? hostname
 }
 export function report(name: string, reason?: string) {
@@ -55,7 +59,12 @@ export async function checked<T>(name: Provider, fn: () => Promise<T>): Promise<
   try {
     return await fn()
   } catch (e) {
-    report(name, 'Invalid or incomplete response')
+    report(
+      name,
+      name === 'Blockscout' && (e as { status?: number })?.status === 402
+        ? 'HTTP 402. Check your Blockscout PRO key and remaining credits.'
+        : 'Invalid or incomplete response',
+    )
     throw e
   }
 }

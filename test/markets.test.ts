@@ -72,7 +72,12 @@ test('Solana matches exact mints, scales Helius xStocks once and scopes each pro
     ['AAPLx', 2.5, 240, 'Jupiter'],
   )
   assert.equal(stock.rawQuantity, undefined)
-  assert.deepEqual([venice.symbol, venice.name, venice.price], ['VVV', 'Venice Token', 12])
+  assert.deepEqual([venice.symbol, venice.name, venice.price], ['VVV', 'Venice Token', 100])
+  assert.equal(venice.priceSource, 'Coinbase')
+  assert.equal(
+    calls.some((c) => c.url.hostname === 'api.jup.ag' && c.url.href.includes(vvv)),
+    false,
+  )
   assert.equal(spoof.price, null)
   assert.equal(spoof.coinId, undefined)
   assert.equal(spoof.logo, undefined)
@@ -95,13 +100,19 @@ test('Public spot and tokenized Kraken tickers cover Midnight, Earn and xStocks 
           ? { AAPLxUSD: { c: ['210'] } }
           : { NIGHTUSD: { c: ['0.05'] }, XETHZUSD: { c: ['3000'] } },
       }
-    return { 'midnight-3': { usd: 0.04, usd_24h_change: 3 } }
+    if (u.pathname.endsWith('/products'))
+      return { products: [{ product_id: 'NIGHT-USD', price: '0.04', price_percentage_change_24h: '3' }] }
+    return {}
   })
   const ps = await kraken({ key: 'private', secret: 'c2VjcmV0' })
   await prices(ps, {})
   assert.deepEqual(
     [ps[0].symbol, ps[0].name, ps[0].coinId, ps[0].price, ps[0].change],
     ['NIGHT', 'Midnight', 'midnight-3', 0.05, 3],
+  )
+  assert.equal(
+    calls.some((c) => c.url.hostname === 'api.coingecko.com'),
+    false,
   )
   assert.equal(positionKind(ps[2]), 'staking')
   assert.equal(sum(ps), 720.5)

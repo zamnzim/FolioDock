@@ -768,6 +768,7 @@ function Content({ m }: { m: Modal }) {
               {
                 interval: Number(f.get('interval')),
                 includeNfts: f.has('includeNfts'),
+                showNftArtwork: f.has('showNftArtwork'),
                 minimumUsd: Number(f.get('minimumUsd')),
               },
               undefined,
@@ -799,22 +800,25 @@ function Content({ m }: { m: Modal }) {
             />
           </label>
           <p className="hint">
-            Hide smaller holdings and unpriced assets from Assets, totals and movers. Each asset is combined
-            across accounts. Staking, DeFi and debts stay visible. Enter 0 to restore all holdings and older
-            chart history.
+            Hide smaller or unpriced tokens and stocks across accounts. NFTs always stay visible. Enter 0 to
+            restore all holdings and older chart history.
           </p>
           <label className="check">
             <input type="checkbox" name="includeNfts" defaultChecked={data.includeNfts} /> Include NFT values
             in portfolio totals
           </label>
           <p className="hint">
-            Uses collection floor estimates or manual prices for wallet totals, allocation and history. A
-            positive minimum hides unpriced NFTs.
+            Count available NFT estimates and manual prices in totals and history, regardless of the minimum.
           </p>
-          <p>
-            New snapshots build your balance history. Frequent refreshes may use more provider credits. Values
-            are shown in USD.
+          <label className="check">
+            <input type="checkbox" name="showNftArtwork" defaultChecked={data.showNftArtwork} /> Show NFT
+            artwork
+          </label>
+          <p className="hint">
+            Your server fetches images from public artwork hosts. These hosts can see the server’s IP and
+            requested file. Blocked or unavailable images use a placeholder.
           </p>
+          <p>Frequent balance refreshes may use more provider credits.</p>
           {demo ? (
             <button className="primary" type="button" onClick={() => open(m, true)}>
               Unlock to edit
@@ -950,18 +954,31 @@ function Content({ m }: { m: Modal }) {
     case 'holding':
       return <Manual a={m.account} p={m.position} />
     case 'asset': {
-      const a = m.asset
+      const ids = new Set(m.asset.entries.map((entry) => entry.account.id))
+      const a = assets(
+        data.accounts.filter((account) => ids.has(account.id)),
+        data.history,
+      ).find((asset) => asset.id === m.asset.id)
+      if (!a) return <p>This asset is no longer visible in your portfolio.</p>
       return (
         <div className="options">
           <div className="identity">
-            <Logo id={a.symbol} logo={a.logo} size={44} />
+            <Logo nft={a.assetClass === 'nft'} id={a.symbol} logo={a.logo} size={44} />
             <div>
               <h2>{money(a.price)}</h2>
               <small>{a.symbol} · USD</small>
             </div>
             <Change n={a.change} pill />
           </div>
-          <Sparkline values={a.values} positive={(a.change ?? 0) >= 0} />
+          {a.assetClass === 'nft' ? (
+            a.logo && (
+              <div className="art-preview">
+                <Logo nft id={a.symbol} logo={a.logo} size={70} />
+              </div>
+            )
+          ) : (
+            <Sparkline values={a.values} positive={(a.change ?? 0) >= 0} />
+          )}
           <div className="row-between">
             <span>
               {hidden ? '••••' : quantity(a.quantity)} {a.symbol}
@@ -997,7 +1014,9 @@ function Content({ m }: { m: Modal }) {
       )
     }
     case 'position': {
-      const { position: p, account: a } = m
+      const a = data.accounts.find((x) => x.id === m.account.id)
+      const p = a?.positions.find((item) => item.id === m.position.id)
+      if (!a || !p) return <p>This position is no longer visible in your portfolio.</p>
       return (
         <div className="options">
           <div className="identity">

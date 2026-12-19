@@ -1,3 +1,4 @@
+import { scoutPro } from './scout.ts'
 import { providers, type Provider } from '../shared/model.ts'
 import { monitor, checked, report } from './health.ts'
 import { beaconRead, moneriumHeaders } from './extra.ts'
@@ -47,10 +48,7 @@ async function probe(id: Provider, k: Key) {
         ).result != null
       )
     case 'Blockscout':
-      return (
-        (await get('https://api.blockscout.com/1/api/v2/addresses/' + eth + '?apikey=' + encoded))
-          .coin_balance != null
-      )
+      return (await scoutPro('1/api/v2/addresses/' + eth, key, true)).coin_balance != null
     case 'CoinGecko':
       return (
         (

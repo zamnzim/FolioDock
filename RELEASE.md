@@ -1,12 +1,14 @@
-FolioDock 0.3.1 fixes Solana collectibles appearing in Tokens.
+FolioDock 0.4.0 adds live prices, optional NFT artwork and more reliable EVM balance checks.
 
-- Solana NFT discovery now checks mint metadata in addition to Helius and Magic Eden. It recognizes standalone NFTs, Metaplex editions and Token-2022 soulbound badges, including badges issued to multiple owners.
-- A recognized collectible appears once under **Assets → NFTs**. Missing collection IDs no longer block discovery. Soulbound badges have no market price.
-- Refresh your Solana wallet after upgrading. Set **Settings → Minimum asset value (USD)** to `0` to see unpriced items. No new API key is required.
+- Keep **Minimum asset value (USD)** at `0.10` or any other cutoff. **Assets → NFTs** shows all discovered collectibles, including unpriced badges. A separate setting controls whether NFT values count toward totals.
+- Turn on **Settings → Show NFT artwork** and refresh your wallet once. The server fetches supported images through a restricted HTTPS proxy. Artwork hosts can see your server’s IP and the requested file. Artwork is off by default.
+- Turn on **Live prices** in the header to recalculate your portfolio every 15 seconds while the tab is visible. Coinbase and Kraken quotes are batched. Other price providers fill gaps at a slower cadence. Use a balance refresh for transactions and new positions.
+- Ethereum uses a second Blockscout endpoint for token and NFT data. Base and Polygon use public RPCs for common tokens and previously detected holdings. New NFT discovery there requires OpenSea, Zerion or Blockscout PRO.
+- If the Blockscout gateway returns HTTP 402, check the PRO key and credits under **API keys**, then select **Test saved keys**. Automatic requests to that gateway pause for 15 minutes.
 
 ### Upgrade
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.3.1`.
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.4.0`.
 
 ### Install on a server
 
