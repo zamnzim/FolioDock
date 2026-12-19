@@ -1,16 +1,15 @@
-FolioDock is a self-hosted, read-only portfolio for wallets, exchanges and DeFi.
+FolioDock 0.2.0 separates staking from DeFi and expands public price coverage.
 
-### Wallet and explorer updates
+### Portfolio updates
 
-- Track Injective delegations, unbonding and pending rewards alongside liquid funds. The same lookup covers 16 other Cosmos networks.
-- Add Cardano stake addresses and key hashes, or NEAR named accounts, implicit addresses and ed25519 public keys.
-- Import Bitcoin account xpubs, ypubs and zpubs. Choose the matching address type for an xpub. Your server derives receiving and change addresses locally. Explorers can link those addresses.
-- Load distinct network logos and over 2,000 token icons locally. Base, Arbitrum and Optimism now show their own network logos.
-- Use 97 public RPC routes across 52 EVM networks, with Blockscout token checks on 12 single-chain wallets. Public endpoints can rate-limit requests. Open an account to see sync warnings.
+- Open **Staking** to see balances, total earned and APY by position where available. NEAR pool balances, unbonding and withdrawals now appear alongside other stakes. Delegated ADA appears here once. Tracked rewards can miss claims or epochs between syncs. Estimated values are labeled.
+- Expand a Uniswap pool in **DeFi positions** to see deposits and rewards. Zerion or DeBank supplies the underlying pool data.
+- Follow Solana VVV and xStocks by mint and Kraken Midnight as NIGHT. Public pricing fallbacks work without new keys. Optional Jupiter, NearBlocks and CoinGecko keys are available in **API keys**.
+- Combined portfolio history is preserved. Separate staking and DeFi charts start with new snapshots.
 
 ### Upgrade
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.1.1`. Refresh existing wallets after upgrading. Check for overlap with any staking or balances you previously entered manually.
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.2.0`. Refresh existing wallets after upgrading. Check for overlap with any staking or balances you previously entered manually.
 
 ### Install on a server
 

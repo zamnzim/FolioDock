@@ -8,7 +8,7 @@ import {
 } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Account, type Snapshot, day, snapshot, assetKey } from '../shared/model.ts'
+import { type Account, type Snapshot, day, snapshot, assetKey, stripAddress } from '../shared/model.ts'
 import { coinbase, kraken, prices, ProviderError, type Keys } from './providers.ts'
 import { wallet } from './wallets.ts'
 
@@ -104,17 +104,32 @@ export async function refresh(s: State, only?: string) {
     let stale = 0
     for (const p of a.positions) {
       const saved = old.get(p.id)
+      if (saved && p.contract && p.contract === saved.contract && p.chain === saved.chain) {
+        p.logo ??= saved.logo
+        if (p.symbol === stripAddress(p.contract)) p.symbol = saved.symbol
+        if (p.name === stripAddress(p.contract)) p.name = saved.name
+      }
       if (
         p.price === null &&
+        p.rawQuantity == null &&
         (!p.protocol || p.coinId) &&
         saved?.price != null &&
         assetKey(saved) === assetKey(p)
       ) {
         p.price = saved.price
+        p.priceSource = saved.priceSource
+          ? 'Previous ' + saved.priceSource.replace(/^Previous /, '')
+          : 'Previous sync'
         stale++
       }
     }
     if (stale) a.warnings.push('Using previous prices for ' + stale + ' holdings.')
+    if (a.positions.some((p) => p.rawQuantity != null))
+      a.warnings.push(
+        'Some xStock share multipliers were unavailable. Check raw quantities before using these balances.',
+      )
+    if (a.positions.some((p) => p.partialPool))
+      a.warnings.push('Some pool values include only the tokens with available prices.')
     const unknown = a.positions.filter((p) => p.price == null).length
     if (unknown)
       a.warnings.push(unknown + ' unpriced holding' + (unknown > 1 ? 's' : '') + ' excluded from totals.')

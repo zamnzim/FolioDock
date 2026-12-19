@@ -1,3 +1,6 @@
+import { solanaYield } from './yields.ts'
+import { combinePools, depositDetails, pair, poolValue, type Leg } from './pools.ts'
+import { stocks, stockLogo } from './tokens.ts'
 import {
   network,
   networks,
@@ -28,7 +31,7 @@ export async function zerion(n: Network, address: string, key: string) {
     headers: { Authorization: 'Basic ' + Buffer.from(key + ':').toString('base64') },
   })
   if (!Array.isArray(data.data)) throw new ProviderError('Incomplete Zerion response.')
-  const ps: Position[] = []
+  const legs: Leg[] = []
   for (const row of data.data) {
     const x = row.attributes,
       info = x.fungible_info
@@ -36,26 +39,44 @@ export async function zerion(n: Network, address: string, key: string) {
     const chain = row.relationships.chain.data.id
     const category = String(x.position_type || x.type || x.name || 'Asset')
     const protocol =
-      x.application_metadata?.name || x.protocol || (!/^(asset|wallet)$/i.test(category) ? 'DeFi' : undefined)
+      x.application_metadata?.name ||
+      x.protocol ||
+      row.relationships.dapp?.data?.id ||
+      (!/^(asset|wallet)$/i.test(category) ? 'DeFi' : undefined)
     const q = num(x.quantity.float ?? x.quantity.numeric)
     if (!q) continue
     const debt = /loan|borrow|debt/i.test(category) || Number(x.value) < 0
-    const price = x.price != null ? num(x.price) : x.value != null ? Math.abs(num(x.value) / q) : null
+    const price =
+      x.price > 0
+        ? num(x.price)
+        : x.value != null && Number(x.value) !== 0
+          ? Math.abs(num(x.value) / q)
+          : null
     const impl = info.implementations?.find((i: { chain_id: string }) => i.chain_id === chain)
-    ps.push({
-      id: row.id,
-      chain: network(chain)?.name ?? chain,
-      symbol: info.symbol || 'Token',
-      name: info.name || info.symbol,
-      quantity: debt ? -Math.abs(q) : q,
-      price,
-      change: x.changes?.percent_1d,
-      protocol,
-      category,
-      contract: impl?.address || undefined,
+    const nft = x.receipt?.nft_info
+    const receipt =
+      nft?.contract_address && nft.token_id != null ? nft.contract_address + ':' + nft.token_id : undefined
+    const group = x.group_id || receipt || x.pool_id || row.relationships.pool?.data?.id
+    legs.push({
+      group: group ? String(group) : undefined,
+      pool: x.protocol_module === 'liquidity_pool' || /liquidity/i.test(x.name ?? '') || !!nft,
+      p: {
+        id: row.id,
+        chain: network(chain)?.name ?? chain,
+        symbol: info.symbol || 'Token',
+        name: info.name || info.symbol,
+        quantity: debt ? -Math.abs(q) : q,
+        price,
+        change: x.changes?.percent_1d,
+        protocol,
+        category,
+        staking: /^(nft_)?staked$/.test(x.protocol_module) || undefined,
+        apy: x.apy == null ? undefined : num(x.apy),
+        contract: impl?.address || undefined,
+      },
     })
   }
-  return ps
+  return combinePools(legs)
 }
 
 async function evmCoin(n: Network, address: string, keys: Keys, warnings: string[]) {
@@ -191,6 +212,7 @@ export async function evm(
 }
 
 const mints: Record<string, [string, string]> = {
+  VVV4UdRywr7SLafPHzqXwRCw7myXkmgCtitXUvj8g8c: ['VVV', 'Venice Token'],
   So11111111111111111111111111111111111111112: ['SOL', 'Wrapped SOL'],
   EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: ['USDC', 'USD Coin'],
   Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: ['USDT', 'Tether'],
@@ -198,15 +220,17 @@ const mints: Record<string, [string, string]> = {
   J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn: ['JITOSOL', 'Jito Staked SOL'],
 }
 function spl(id: string, mint: string, amount: unknown, symbol?: string, name?: string, price?: number) {
-  const known = mints[mint]
+  const stock = stocks.get(mint)
+  const known = stock ?? mints[mint]
   const token = coin(
     known?.[0] || symbol || stripAddress(mint),
     amount,
     'Solana',
     known?.[1] || name || stripAddress(mint),
   )
-  if (!known) delete token.coinId
-  return { ...token, id, price: price != null ? num(price) : null, contract: mint }
+  if (!known || stock) delete token.coinId
+  if (stock) token.logo = stockLogo(stock[0])
+  return { ...token, id, price: price != null && num(price) > 0 ? num(price) : null, contract: mint }
 }
 async function solTokens(address: string, url: string, helius: boolean) {
   const positions: Position[] = []
@@ -223,16 +247,16 @@ async function solTokens(address: string, url: string, helius: boolean) {
       for (const item of r.items) {
         const t = item.token_info
         if (!t?.balance || !['FungibleToken', 'FungibleAsset'].includes(item.interface)) continue
-        positions.push(
-          spl(
-            item.id,
-            item.id,
-            num(t.balance) / 10 ** num(t.decimals),
-            t.symbol,
-            item.content?.metadata?.name,
-            t.price_info?.price_per_token,
-          ),
+        const asset = spl(
+          item.id,
+          item.id,
+          num(t.balance) / 10 ** num(t.decimals),
+          t.symbol || item.content?.metadata?.symbol,
+          item.content?.metadata?.name,
+          t.price_info?.price_per_token,
         )
+        if (stocks.has(item.id)) asset.rawQuantity = asset.quantity
+        positions.push(asset)
       }
       if (r.items.length < 1000) return positions
     }
@@ -275,6 +299,8 @@ export async function vybe(address: string, key: string) {
       id: 'vybe-' + i,
       protocol,
       category: label,
+      staking: /^(stake|staking|staked)$/i.test(p.type) || undefined,
+      aggregate: true,
       chain: 'Solana',
       name: p.name || label,
       symbol: symbols.join(' / ') || label,
@@ -315,10 +341,13 @@ async function solana(address: string, keys: Keys, warnings: string[], previous:
         return rows
       }),
     )
+    const stakes: Position[] = []
     for (const r of staked) {
       const p = coin('SOL', num(r.account.lamports) / 1e9, 'Solana', 'Solana stake account')
-      positions.push({ ...p, id: r.pubkey, protocol: 'Solana', category: 'Staking' })
+      stakes.push({ ...p, id: r.pubkey, protocol: 'Solana', category: 'Staking' })
     }
+    await solanaYield(stakes, previous, urls).catch(() => {})
+    positions.push(...stakes)
   } catch {
     positions.push(...previous.filter((p) => !p.manual && p.protocol === 'Solana'))
     warnings.push('Stake accounts unavailable. Any previous stake balances are stale.')
@@ -384,6 +413,7 @@ export async function kamino(address: string, warnings: string[]) {
         protocol: 'Kamino',
         category,
         price: usd == null ? null : num(usd) / quantity,
+        aggregate: !(Number(p.amount) > 0),
         quantity,
         apy: p.netApy == null ? undefined : num(p.netApy) * 100,
       })
@@ -418,8 +448,23 @@ export async function debank(address: string, key: string) {
   }
   for (const protocol of protocols) {
     for (const [i, p] of protocol.portfolio_item_list.entries()) {
-      const tokens = p.detail?.supply_token_list ?? p.asset_token_list ?? []
-      const symbol = tokens.map((t: { symbol: string }) => t.symbol).join(' / ') || p.name
+      const rewards = p.detail?.reward_token_list ?? []
+      const tokens =
+        p.detail?.supply_token_list ??
+        (p.asset_token_list ?? []).filter(
+          (t: { id?: string }) => !rewards.some((r: { id?: string }) => r.id && r.id === t.id),
+        )
+      const isPool =
+        /liquidity pool/i.test(p.name) ||
+        /liquidity_pool/.test(p.detail_types?.join?.(',')) ||
+        /uniswap/i.test(protocol.name || protocol.id)
+      const parts = isPool ? depositDetails(tokens, rewards) : []
+      const pool = parts.some((t) => t.role === 'deposit') ? parts : undefined
+      const staking = /^(stake|staking|staked|delegated)$/i.test(p.name) && !pool
+      const amount =
+        staking && tokens.length === 1 && Number(tokens[0].amount) > 0 ? num(tokens[0].amount) : undefined
+      const net = p.stats?.net_usd_value == null ? poolValue(parts) : num(p.stats.net_usd_value)
+      const symbol = pair(parts) || tokens.map((t: { symbol: string }) => t.symbol).join(' / ') || p.name
       positions.push({
         id: protocol.id + '-' + i,
         name: p.detail?.description || symbol,
@@ -427,8 +472,10 @@ export async function debank(address: string, key: string) {
         protocol: protocol.name || protocol.id,
         symbol,
         category: p.name,
-        quantity: 1,
-        price: p.stats?.net_usd_value == null ? null : num(p.stats.net_usd_value),
+        quantity: amount ?? 1,
+        aggregate: amount == null,
+        pool,
+        price: net == null ? null : net / (amount ?? 1),
       })
     }
   }

@@ -11,6 +11,8 @@ export const providers = [
   'DeBank',
   'Vybe',
   'CoinGecko',
+  'Jupiter',
+  'NearBlocks',
   'Blockchair',
 ] as const
 export type Provider = (typeof providers)[number]
@@ -90,9 +92,9 @@ export function coverage(id: string) {
   if (id === 'bitcoin')
     return 'Use one address or an account xpub, ypub or zpub. FolioDock derives receiving and change addresses locally. Avoid adding the same addresses separately.'
   if (id === 'cardano')
-    return 'A stake address covers the whole account including rewards. A payment address covers only that address. Avoid adding both.'
+    return 'A stake address covers the whole account including rewards. Delegated ADA appears in Staking and remains spendable. A payment address covers only that address. Avoid adding both.'
   if (id === 'near')
-    return 'Use a named or implicit NEAR account. An ed25519 public key tracks its implicit address. Use the account name for a named wallet.'
+    return 'Track liquid NEAR, delegated stake and withdrawals. Enter the account name for a named wallet. An ed25519 key tracks its implicit account.'
   if (Object.hasOwn(cosmos, id))
     return 'Sync liquid balances, validator delegations, unbonding funds and pending native rewards through public Cosmos APIs.'
   if (id === 'solana')
@@ -111,6 +113,14 @@ export function coverage(id: string) {
   return 'Address book and manual positions. No automatic balance provider for this network.'
 }
 
+export type PoolToken = {
+  role: 'deposit' | 'reward'
+  symbol: string
+  quantity: number
+  price: number | null
+  contract?: string
+}
+
 export type Position = {
   id: string
   symbol: string
@@ -122,6 +132,18 @@ export type Position = {
   protocol?: string
   category?: string
   apy?: number
+  earned?: number
+  earnedSource?: 'estimated' | 'tracked' | 'reported' | 'manual'
+  apySource?: string
+  rewardEpoch?: number
+  pending?: number
+  staking?: boolean
+  pool?: PoolToken[]
+  partialPool?: boolean
+  aggregate?: boolean
+  logo?: string
+  priceSource?: string
+  rawQuantity?: number
   manual?: boolean
   coinId?: string
   contract?: string
@@ -153,6 +175,7 @@ export type Snapshot = {
   at: number
   values: Record<string, number>
   defi: Record<string, number>
+  staking?: Record<string, number>
   prices: Record<string, number>
 }
 export type Portfolio = { accounts: Account[]; history: Snapshot[]; keys: Provider[]; interval: number }
@@ -165,16 +188,35 @@ export function dailyPnL(ps: Position[]) {
   const delta = priced.reduce((s, p) => s + (value(p) * p.change!) / (100 + p.change!), 0)
   return { delta, base: sum(priced) - delta, covered: priced.length }
 }
+export type Section = 'defi' | 'staking'
+export function positionKind(p: Position): Section | 'asset' {
+  if (p.staking || (p.chain === 'Kraken' && p.id.endsWith('.S'))) return 'staking'
+  if (!p.protocol) return 'asset'
+  if (p.pool) return 'defi'
+  const category = p.category ?? ''
+  if (
+    /\b(stake|staked|staking|unstaking|unstaked|unbonding|delegating|delegated|delegation|redelegating)\b/i.test(
+      category.replaceAll('_', ' '),
+    )
+  )
+    return 'staking'
+  if (category === 'Rewards' && Object.keys(cosmos).some((id) => network(id)?.name === p.protocol))
+    return 'staking'
+  return 'defi'
+}
 export function snapshot(accounts: Account[], at = Date.now()): Snapshot {
   const values: Record<string, number> = {},
     defi: Record<string, number> = {},
+    staking: Record<string, number> = {},
     prices: Record<string, number> = Object.create(null)
   for (const a of accounts) {
     values[a.id] = sum(a.positions)
-    defi[a.id] = sum(a.positions.filter((p) => p.protocol))
-    for (const p of a.positions) if (p.price !== null && !p.protocol) prices[assetKey(p)] = p.price
+    defi[a.id] = sum(a.positions.filter((p) => positionKind(p) === 'defi'))
+    staking[a.id] = sum(a.positions.filter((p) => positionKind(p) === 'staking'))
+    for (const p of a.positions)
+      if (p.price !== null && positionKind(p) === 'asset') prices[assetKey(p)] = p.price
   }
-  return { at, values, defi, prices }
+  return { at, values, defi, staking, prices }
 }
 // Unverified on-chain assets must not inherit the price of a well-known ticker.
 export function assetKey(p: Position) {

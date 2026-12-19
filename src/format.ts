@@ -1,4 +1,12 @@
-import { assetKey, day, sum, type Account, type Position, type Snapshot } from '../shared/model.ts'
+import {
+  positionKind,
+  assetKey,
+  day,
+  sum,
+  type Account,
+  type Position,
+  type Snapshot,
+} from '../shared/model.ts'
 
 export function money(x: number | null | undefined, compact = false) {
   if (x == null || !Number.isFinite(x)) return '—'
@@ -45,7 +53,7 @@ export function assets(accounts: Account[], history: Snapshot[]) {
   const groups = new Map<string, { account: Account; p: Position }[]>()
   for (const account of accounts)
     for (const p of account.positions) {
-      if (p.protocol) continue
+      if (positionKind(p) !== 'asset') continue
       const k = assetKey(p)
       if (!groups.has(k)) groups.set(k, [])
       groups.get(k)!.push({ p, account })
@@ -61,6 +69,8 @@ export function assets(accounts: Account[], history: Snapshot[]) {
         entries,
         values,
         symbol: p.symbol,
+        logo: p.logo,
+        priceSource: p.priceSource,
         name: p.name === p.symbol ? assetNames[p.symbol] || p.name : p.name,
         price: p.price,
         change: p.change,

@@ -5,6 +5,8 @@ import {
   ArrowUp,
   ArrowUpRight,
   ChevronRight,
+  ChevronDown,
+  Sprout,
   ChartPie,
   Layers,
   Search,
@@ -21,6 +23,8 @@ import {
 import {
   type Account,
   type Position,
+  positionKind,
+  type Section,
   sum,
   network,
   value,
@@ -76,7 +80,7 @@ function Movers({ accounts }: { accounts: Account[] }) {
           <button key={a.id} className="panel mover" onClick={() => open({ kind: 'asset', asset: a })}>
             <div className="row-between">
               <div className="identity">
-                <Logo id={a.symbol} size={34} />
+                <Logo id={a.symbol} logo={a.logo} size={34} />
                 <div>
                   <h3>{a.symbol}</h3>
                   <small>{a.name}</small>
@@ -165,11 +169,11 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
               </tr>
             </thead>
             <tbody>
-              {(short ? rows.slice(0, 6) : rows).map((a) => (
+              {(short ? rows.slice(0, 8) : rows).map((a) => (
                 <tr key={a.id} onClick={() => open({ kind: 'asset', asset: a })}>
                   <td>
                     <button className="identity bare">
-                      <Logo id={a.symbol} size={32} />
+                      <Logo id={a.symbol} logo={a.logo} size={32} />
                       <span>
                         <b>{a.name}</b>
                         <small>{a.symbol}</small>
@@ -206,6 +210,135 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
   )
 }
 
+function PoolRow({ p, a }: { p: Position; a: Account }) {
+  const { hidden } = useUI()
+  const [expanded, setExpanded] = useState(false)
+  const deposits = p.pool!.filter((t) => t.role === 'deposit')
+  const rewards = p.pool!.filter((t) => t.role === 'reward')
+  return (
+    <div className="pool">
+      <button
+        className="position-row pool-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <span className="identity">
+          <span className="pair-icons">
+            {deposits.slice(0, 2).map((t, i) => (
+              <Logo key={i} id={t.symbol} size={27} />
+            ))}
+          </span>
+          <span>
+            <b>{p.symbol}</b>
+            <small>
+              {p.protocol} · {p.chain}
+            </small>
+          </span>
+        </span>
+        <span className="right">
+          <b>{hidden ? '••••' : p.price == null ? '—' : money(value(p))}</b>
+          <small className={p.partialPool ? 'warning' : p.apy == null ? '' : 'up'}>
+            {p.partialPool ? 'Partial value' : p.apy == null ? 'Pool value' : p.apy.toFixed(2) + '% APY'}
+          </small>
+        </span>
+        <ChevronDown size={16} />
+      </button>
+      {expanded && (
+        <div className="pool-details">
+          <small>
+            {a.name} · {p.protocol} · {p.chain}
+          </small>
+          {(
+            [
+              ['Deposits', deposits],
+              ['Rewards', rewards],
+            ] as const
+          ).map(([label, tokens]) => (
+            <div key={label}>
+              <div className="pool-heading">{label}</div>
+              {tokens.map((t, i) => (
+                <div className="row-between" key={i}>
+                  <div className="identity">
+                    <Logo id={t.symbol} size={21} />
+                    <b>
+                      {hidden ? '••••' : quantity(t.quantity)} {t.symbol}
+                    </b>
+                  </div>
+                  <span>{hidden ? '••••' : money(t.price == null ? null : t.price * t.quantity)}</span>
+                </div>
+              ))}
+              {!tokens.length && <small>No rewards reported</small>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }) {
+  const { open, hidden } = useUI()
+  const apy = p.apy == null ? '—' : p.apy.toFixed(2) + '%'
+  const earned = p.earned == null ? '—' : hidden ? '••••' : quantity(p.earned) + ' ' + p.symbol
+  const source =
+    p.earnedSource === 'estimated'
+      ? 'Estimated'
+      : p.earnedSource === 'tracked'
+        ? 'Tracked'
+        : p.earnedSource === 'manual'
+          ? 'Manual'
+          : ''
+  const label = p.protocol || p.chain
+  const validator =
+    p.name !== p.chain && p.name !== p.symbol && p.name !== label && p.name !== p.category
+      ? p.name
+      : undefined
+  return (
+    <button
+      className={'position-row stake' + (short ? ' compact' : '')}
+      onClick={() => open({ kind: 'position', account: a, position: p })}
+    >
+      <span className="identity">
+        <Logo id={p.symbol} logo={p.logo} size={34} />
+        <span>
+          <b>
+            {p.symbol} ·{' '}
+            {p.category === 'Staking' ? (label === p.symbol ? 'Staked' : label) : p.category || label}
+          </b>
+          <small>
+            {a.name}
+            {!short && validator ? ' · ' + validator : ''}
+          </small>
+        </span>
+      </span>
+      <span className="right stake-amount">
+        <b>{hidden ? '••••' : money(p.price == null ? null : value(p))}</b>
+        <small className={short && p.apy != null ? 'up' : ''}>
+          {short && p.apy != null
+            ? apy + ' APY'
+            : p.aggregate
+              ? p.chain
+              : hidden
+                ? '••••'
+                : quantity(p.quantity) + ' ' + p.symbol}
+        </small>
+      </span>
+      {!short && (
+        <>
+          <span className="right stake-earned">
+            <small>Total earned{source ? ' · ' + source : ''}</small>
+            <b className={p.earned != null ? 'up' : ''}>{earned}</b>
+          </span>
+          <span className="right stake-apy">
+            <small>{p.apySource ? 'Est. APY' : 'APY'}</small>
+            <b>{apy}</b>
+          </span>
+          <ChevronRight size={16} />
+        </>
+      )}
+    </button>
+  )
+}
+
 function PositionRow({ p, a }: { p: Position; a: Account }) {
   const { open, hidden } = useUI()
   return (
@@ -229,40 +362,59 @@ function PositionRow({ p, a }: { p: Position; a: Account }) {
     </button>
   )
 }
-export function DefiList({ accounts, short = false }: { accounts: Account[]; short?: boolean }) {
+function Positions({
+  accounts,
+  section,
+  short = false,
+}: {
+  accounts: Account[]
+  section: Section
+  short?: boolean
+}) {
+  const staking = section === 'staking'
+  const title = staking ? 'Staking' : 'DeFi positions'
   const { go, hidden } = useUI()
   const positions = accounts
-    .flatMap((a) => a.positions.filter((p) => p.protocol).map((p) => ({ p, a })))
+    .flatMap((a) => a.positions.filter((p) => positionKind(p) === section).map((p) => ({ p, a })))
     .sort((x, y) => value(y.p) - value(x.p))
   return (
-    <section className="panel list-panel defi-list">
+    <section className={'panel list-panel ' + section + '-list'}>
       <div className="row-between panel-head">
         <h2>
-          DeFi positions <small>{positions.length}</small>
+          {title} <small>{positions.length}</small>
         </h2>
         {short ? (
-          <button className="link" onClick={() => go('defi')}>
+          <button className="link" onClick={() => go(section)}>
             View all <ArrowRight />
           </button>
+        ) : staking ? (
+          <Sprout size={18} />
         ) : (
           <Layers size={18} />
         )}
       </div>
       {!!positions.length && (
         <div className="defi-total">
-          <span>Net value</span>
+          <span>{staking ? 'Staking value' : 'Net value'}</span>
           <strong>{hidden ? '••••' : money(sum(positions.map((e) => e.p)))}</strong>
         </div>
       )}
       <div className="positions">
-        {(short ? positions.slice(0, 5) : positions).map(({ a, p }, i) => (
-          <PositionRow a={a} p={p} key={i} />
-        ))}
+        {(short ? positions.slice(0, staking ? 2 : 3) : positions).map(({ a, p }) => {
+          const key = a.id + ':' + p.id
+          if (staking) return <StakingRow key={key} p={p} a={a} short={short} />
+          if (p.pool) return <PoolRow key={key} p={p} a={a} />
+          return <PositionRow a={a} p={p} key={key} />
+        })}
       </div>
       {!positions.length && (
         <Empty
-          title="No DeFi positions"
-          detail="Add Zerion or DeBank for EVM, Vybe for broader Solana coverage, or a manual position from an account."
+          title={staking ? 'No staking positions' : 'No DeFi positions'}
+          detail={
+            staking
+              ? 'Sync a wallet with delegated tokens or add a staking position from an account.'
+              : 'Add Zerion or DeBank for EVM, Vybe for broader Solana coverage, or a manual position from an account.'
+          }
         />
       )}
     </section>
@@ -386,10 +538,10 @@ function AccountDetails({ a }: { a: Account }) {
   )
 }
 
-export function Dashboard({ account, defi = false }: { account?: Account; defi?: boolean }) {
+export function Dashboard({ account, section }: { account?: Account; section?: Section }) {
   const { data, hidden, toggle, open } = useUI()
   const accounts = account ? [account] : data.accounts
-  const ps = accounts.flatMap((a) => a.positions).filter((p) => !defi || p.protocol)
+  const ps = accounts.flatMap((a) => a.positions).filter((p) => !section || positionKind(p) === section)
   if (!accounts.length)
     return (
       <div className="panel welcome">
@@ -411,22 +563,32 @@ export function Dashboard({ account, defi = false }: { account?: Account; defi?:
       )}
       {!!ps.length && (
         <div className="dashboard-grid">
-          <Balance accounts={accounts} history={data.history} hidden={hidden} toggle={toggle} defi={defi} />
-          <Allocation accounts={accounts} hidden={hidden} defi={defi} />
+          <Balance
+            accounts={accounts}
+            history={data.history}
+            hidden={hidden}
+            toggle={toggle}
+            section={section}
+          />
+          <Allocation accounts={accounts} hidden={hidden} section={section} />
         </div>
       )}
-      {!defi && <Movers accounts={accounts} />}
-      {defi ? (
-        <DefiList accounts={accounts} />
+      {!section && <Movers accounts={accounts} />}
+      {section ? (
+        <Positions accounts={accounts} section={section} />
       ) : !account ? (
         <div className="dashboard-grid lower">
           <Holdings accounts={accounts} short />
-          <DefiList accounts={accounts} short />
+          <div className="overview-positions">
+            <Positions accounts={accounts} section="defi" short />
+            <Positions accounts={accounts} section="staking" short />
+          </div>
         </div>
       ) : (
         <>
           <Holdings accounts={accounts} />
-          <DefiList accounts={accounts} />
+          <Positions accounts={accounts} section="defi" />
+          <Positions accounts={accounts} section="staking" />
         </>
       )}
     </>

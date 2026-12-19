@@ -82,6 +82,16 @@ export const keyInfo: Record<Provider, { detail: string; hint: string; url: stri
     hint: 'Use a CoinGecko Demo API key for market prices and daily price changes.',
     url: 'https://www.coingecko.com/en/developers/dashboard',
   },
+  Jupiter: {
+    detail: 'Solana token prices and metadata',
+    hint: 'Jupiter works without a key at a lower rate. Add a free API key to increase your limit for token and xStock lookups.',
+    url: 'https://portal.jup.ag/',
+  },
+  NearBlocks: {
+    detail: 'NEAR staking, earnings and validator yields',
+    hint: 'Public requests work without a key. A NearBlocks key can increase the request limit for balance and staking lookups.',
+    url: 'https://nearblocks.io/apis',
+  },
   Blockchair: {
     detail: 'Additional UTXO chains',
     hint: 'Increase public explorer limits for Litecoin, Bitcoin Cash, Dogecoin and other supported chains.',

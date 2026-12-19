@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import Coinbase from '@web3icons/core/svgs/exchanges/background/coinbase.svg.js'
 import Kraken from '@web3icons/core/svgs/exchanges/background/kraken.svg.js'
 import { Layers, Wallet } from 'lucide-react'
@@ -32,6 +33,7 @@ const aliases: Record<string, string> = {
   assethub_polkadot: 'polkadot',
 }
 const coins: Record<string, string> = {
+  midnight: 'night',
   xbt: 'btc',
   wsol: 'sol',
   render: 'rndr',
@@ -78,12 +80,15 @@ export function Logo({
   size = 36,
   chain = false,
   fallback,
+  logo,
 }: {
   id: string
   size?: number
   chain?: boolean
   fallback?: string
+  logo?: string
 }) {
+  const [failed, setFailed] = useState('')
   const style = { width: size, height: size }
   if (chain && (id === 'evm' || id === 'other')) {
     const Icon = id === 'evm' ? Layers : Wallet
@@ -93,8 +98,12 @@ export function Logo({
       </span>
     )
   }
-  const src = picture(id, chain) || (fallback && tokenIcon(fallback))
-  if (src) return <img className="logo" style={style} alt="" src={src} />
+  const local = picture(id, chain) || (fallback && tokenIcon(fallback))
+  const remote =
+    logo && /^(stock|jupiter|kraken)\/[a-zA-Z0-9.-]+$/.test(logo) ? '/api/icons/' + logo : undefined
+  const src = logo?.startsWith('stock/') ? remote : local || remote
+  if (src && src !== failed)
+    return <img onError={() => setFailed(src)} className="logo" style={style} alt="" src={src} />
   const label = chain ? network(id)?.symbol || id : id
   const hue = [...label].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0)
   return (

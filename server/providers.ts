@@ -1,3 +1,4 @@
+import { stockSymbols, stockLogo } from './tokens.ts'
 import { createHash, createHmac, createPrivateKey, randomBytes, sign } from 'node:crypto'
 import { type Position, type Provider } from '../shared/model.ts'
 
@@ -65,6 +66,8 @@ export function num(x: unknown) {
 }
 
 export const ids: Record<string, string> = {
+  NIGHT: 'midnight-3',
+  VVV: 'venice-token',
   BTC: 'bitcoin',
   ETH: 'ethereum',
   SOL: 'solana',
@@ -182,46 +185,7 @@ export function coin(symbol: string, quantity: unknown, chain: string, name = sy
   }
 }
 
-export async function prices(positions: Position[], keys: Keys) {
-  const need = positions.filter((p) => !p.manual && p.coinId && (p.price == null || p.change == null))
-  const list = [...new Set(need.map((p) => p.coinId!))]
-  for (let i = 0; i < list.length; i += 100) {
-    const group = list.slice(i, i + 100)
-    const data = await request(
-      'https://api.coingecko.com/api/v3/simple/price?vs_currencies=usd&include_24hr_change=true&ids=' +
-        group.join(','),
-      {
-        headers: keys.CoinGecko ? { 'x-cg-demo-api-key': keys.CoinGecko.key } : {},
-      },
-    ).catch(() => null)
-    for (const p of need) {
-      const quote = data?.[p.coinId!]
-      if (Number.isFinite(quote?.usd)) p.price ??= quote.usd
-      if (Number.isFinite(quote?.usd_24h_change)) p.change ??= quote.usd_24h_change
-    }
-  }
-  // Exchange quotes also cover tickers with no curated CoinGecko ID.
-  const missing = new Set(
-    positions
-      .filter((p) => ['Coinbase', 'Kraken'].includes(p.chain) && p.price == null && !p.manual)
-      .map((p) => p.symbol),
-  )
-  if (missing.size || need.some((p) => p.price === null)) {
-    const rates = await request('https://api.coinbase.com/v2/exchange-rates?currency=USD').catch(() => null)
-    for (const p of positions) {
-      if (
-        p.manual ||
-        p.price !== null ||
-        p.contract ||
-        (p.protocol && !p.coinId) ||
-        !(missing.has(p.symbol) || p.coinId)
-      )
-        continue
-      const rate = Number(rates?.data?.rates?.[p.symbol])
-      if (rate > 0 && Number.isFinite(1 / rate)) p.price = 1 / rate
-    }
-  }
-}
+export { prices } from './markets.ts'
 
 export function coinbaseJWT(key: Key, path: string) {
   const now = Math.floor(Date.now() / 1000)
@@ -298,6 +262,7 @@ export async function kraken(key: Key) {
   if (data.error?.length || !data.result)
     throw new ProviderError('Kraken rejected the request. Check Query Funds and API credentials.')
   const names: Record<string, string> = {
+    MIDNIGHT: 'NIGHT',
     XXBT: 'BTC',
     XBT: 'BTC',
     XETH: 'ETH',
@@ -318,8 +283,21 @@ export async function kraken(key: Key) {
   return Object.entries(data.result)
     .filter(([, v]) => num(v) !== 0)
     .map(([id, v]) => {
-      const asset = id.replace(/\.(S|M|F|B)$/, '')
-      const p = coin(names[asset] || asset, v, 'Kraken')
-      return { ...p, id, name: id === asset ? p.symbol : p.symbol + ' · Earn' }
+      const asset = id.replace(/\.(S|M|F|B|T)$/, '')
+      const stock = stockSymbols.has(asset) ? asset : id.endsWith('.T') ? asset.replace(/X$/, 'x') : undefined
+      if (stock && stockSymbols.has(stock)) {
+        const p = coin(stock, v, 'Kraken', stockSymbols.get(stock))
+        delete p.coinId
+        return { ...p, id, logo: stockLogo(stock) }
+      }
+      const symbol = names[asset] || asset
+      const staked = id.endsWith('.S')
+      const label = symbol === 'NIGHT' ? 'Midnight' : symbol === 'VVV' ? 'Venice Token' : symbol
+      return {
+        ...coin(symbol, v, 'Kraken', id === asset ? label : label + ' · Earn'),
+        id,
+        logo: 'kraken/' + symbol.toLowerCase(),
+        ...(staked ? { staking: true, protocol: 'Kraken', category: 'Staking' } : {}),
+      }
     })
 }

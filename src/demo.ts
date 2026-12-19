@@ -16,6 +16,10 @@ const market: Record<string, [string, number, number]> = {
   SUI: ['Sui', 4.21, 5.19],
   XRP: ['XRP', 2.31, 3.54],
   LDO: ['Lido DAO', 1.92, -2.38],
+  NEAR: ['NEAR Protocol', 4.18, 4.13],
+  VVV: ['Venice Token', 28.65, 3.81],
+  AAPLx: ['Apple xStock', 340.31, 1.04],
+  NIGHT: ['Midnight', 0.0352, -3.14],
   DOT: ['Polkadot', 7.12, 1.8],
 }
 function holding(
@@ -60,10 +64,25 @@ const accounts: Account[] = [
       holding('LINK', 106, 'Ethereum'),
       holding('UNI', 75, 'Ethereum'),
       holding('ARB', 860, 'Arbitrum'),
-      holding('ETH', 2.45, 'Ethereum', 'Lido', 'Staking', 3.62),
+      {
+        ...holding('ETH', 2.45, 'Ethereum', 'Lido', 'Staking', 3.62),
+        earned: 0.1428,
+        earnedSource: 'reported',
+      },
       holding('USDC', 6450, 'Base', 'Aave', 'Lending', 5.84),
       holding('AAVE', 4.57, 'Ethereum'),
-      holding('ETH', 0.87, 'Arbitrum', 'Uniswap', 'Liquidity', 14.28),
+      {
+        ...holding('ETH', 1, 'Arbitrum', 'Uniswap V3', 'Liquidity', 14.28),
+        symbol: 'ETH / USDC',
+        name: 'ETH / USDC',
+        price: 0.87 * market.ETH[1],
+        pool: [
+          { role: 'deposit', symbol: 'ETH', quantity: 0.42, price: market.ETH[1] },
+          { role: 'deposit', symbol: 'USDC', quantity: 0.44 * market.ETH[1], price: 1 },
+          { role: 'reward', symbol: 'ETH', quantity: 0.005, price: market.ETH[1] },
+          { role: 'reward', symbol: 'USDC', quantity: 0.005 * market.ETH[1], price: 1 },
+        ],
+      },
       holding('LDO', 280, 'Ethereum'),
     ],
   },
@@ -74,9 +93,12 @@ const accounts: Account[] = [
     address: '8hs3pJL•••••••••••••••••••••••••••••w9zj',
     warnings: [],
     positions: [
-      holding('SOL', 65.42, 'Solana'),
+      holding('SOL', 55.42, 'Solana'),
+      { ...holding('SOL', 10, 'Solana', 'Solana', 'Staking', 6.19), earned: 0.47, earnedSource: 'tracked' },
       holding('USDC', 3226.85, 'Solana'),
       holding('JUP', 1680, 'Solana'),
+      holding('VVV', 50, 'Solana'),
+      holding('AAPLx', 6.65, 'Solana'),
       holding('SOL', 22, 'Solana', 'Jupiter', 'Lending', 6.15),
     ],
   },
@@ -106,6 +128,24 @@ const accounts: Account[] = [
       holding('SUI', 278, 'Kraken'),
       holding('USDT', 2300, 'Kraken'),
       holding('DOT', 120, 'Kraken'),
+      holding('NIGHT', 3000, 'Kraken'),
+    ],
+  },
+  {
+    id: 'near',
+    name: 'NEAR wallet',
+    network: 'near',
+    address: 'demo.near',
+    warnings: [],
+    positions: [
+      holding('NEAR', 25, 'NEAR'),
+      {
+        ...holding('NEAR', 610, 'NEAR', 'NEAR', 'Staking', 4.09),
+        name: 'example.pool.near',
+        earned: 10.24,
+        earnedSource: 'estimated',
+        apySource: 'Estimated from the last NEAR epoch, less the validator fee',
+      },
     ],
   },
 ]
@@ -163,6 +203,7 @@ export function demo(at = Date.now()) {
     for (const [i, a] of accounts.entries()) {
       point.values[a.id] *= factor(days, i)
       point.defi[a.id] *= factor(days, i)
+      point.staking![a.id] *= factor(days, i)
     }
     if (days <= 1)
       for (const [i, [k, v]] of Object.entries(point.prices).entries()) {

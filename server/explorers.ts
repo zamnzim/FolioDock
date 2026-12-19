@@ -1,4 +1,12 @@
-import { blockchair, cosmos, type BitcoinType, type Network, type Position } from '../shared/model.ts'
+import { nearWallet } from './near.ts'
+import {
+  blockchair,
+  cosmos,
+  stripAddress,
+  type BitcoinType,
+  type Network,
+  type Position,
+} from '../shared/model.ts'
 import { coin, firstAvailable, num, post, ProviderError, request, rpc, type Keys } from './providers.ts'
 import { bitcoinBalance } from './bitcoin.ts'
 import { cosmosBalance } from './cosmos.ts'
@@ -57,23 +65,55 @@ function utxo(id: string, a: string, keys: Keys) {
   return readers
 }
 
-function cardano(address: string) {
+async function cardano(address: string) {
   const stake = address.startsWith('stake1')
   const paths = stake ? ['account_info', 'account_info_cached'] : ['address_info', 'address_utxos']
-  return paths.map((path) => async () => {
-    const data = await post(
-      'https://api.koios.rest/api/v1/' + path,
-      stake ? { _stake_addresses: [address] } : { _addresses: [address] },
+  const row = await firstAvailable(
+    'Cardano',
+    paths.map((path) => async () => {
+      const data = await post(
+        'https://api.koios.rest/api/v1/' + path,
+        stake ? { _stake_addresses: [address] } : { _addresses: [address] },
+      )
+      if (!Array.isArray(data)) throw new ProviderError('Invalid Cardano response.')
+      if (path === 'address_utxos') {
+        if (data.length >= 1000) throw new ProviderError('Incomplete UTxO list.')
+        return { balance: data.reduce((total, row) => total + num(row.value), 0) }
+      }
+      if (data.length !== 1) throw new ProviderError('No Cardano account found.')
+      // total_balance already includes available rewards for the entire stake key.
+      return { ...data[0], balance: num(stake ? data[0].total_balance : data[0].balance) }
+    }),
+  )
+  const p = coin('ADA', row.balance / 1e6, 'Cardano', 'Cardano')
+  const pool = row.delegated_pool
+  if (!stake || !pool || !p.quantity) return p
+  // The whole account delegates while remaining spendable. Classify it once.
+  p.protocol = 'Cardano'
+  p.category = 'Delegated'
+  p.name = stripAddress(pool)
+  if (row.rewards != null) {
+    p.earned = num(row.rewards) / 1e6
+    p.earnedSource = 'reported'
+  }
+  if (row.rewards_available != null) p.pending = num(row.rewards_available) / 1e6
+  try {
+    const history = await request(
+      'https://api.koios.rest/api/v1/pool_history?_pool_bech32=' +
+        encodeURIComponent(pool) +
+        '&order=epoch_no.desc&limit=6',
+      { signal: AbortSignal.timeout(5500) },
     )
-    if (!Array.isArray(data)) throw new ProviderError('Invalid Cardano response.')
-    if (path === 'address_utxos') {
-      if (data.length >= 1000) throw new ProviderError('Incomplete UTxO list.')
-      return data.reduce((total, row) => total + num(row.value), 0)
+    // Koios epoch_ros is already annualized as a percentage.
+    const rates = history
+      .filter((r: { epoch_ros?: number }) => r.epoch_ros != null)
+      .map((r: { epoch_ros: number }) => num(r.epoch_ros))
+    if (rates.length) {
+      p.apy = rates.reduce((sum: number, rate: number) => sum + rate, 0) / rates.length
+      p.apySource = 'Average annualized pool return over ' + rates.length + ' recent Cardano epochs'
     }
-    if (data.length !== 1) throw new ProviderError('No Cardano account found.')
-    // total_balance already includes available rewards for the entire stake key.
-    return num(stake ? data[0].total_balance : data[0].balance)
-  })
+  } catch {}
+  return p
 }
 
 async function balance(n: Network, address: string, keys: Keys, type?: BitcoinType) {
@@ -83,23 +123,6 @@ async function balance(n: Network, address: string, keys: Keys, type?: BitcoinTy
   switch (n.id) {
     case 'bitcoin':
       return bitcoinBalance(address, type)
-    case 'cardano':
-      return read(1e6, cardano(address))
-    case 'near':
-      return read(1e24, [
-        ...hosts(['rpc.mainnet.near.org', 'rpc.mainnet.fastnear.com'], async (url) =>
-          num(
-            (
-              await rpc(url, 'query', {
-                request_type: 'view_account',
-                account_id: address,
-                finality: 'final',
-              })
-            ).amount,
-          ),
-        ),
-        async () => num((await request('https://api.nearblocks.io/v1/account/' + a)).account[0].amount),
-      ])
     case 'ripple':
       return read(
         1e6,
@@ -245,6 +268,8 @@ export async function nativeBalance(
   previous: Position[] = [],
   type?: BitcoinType,
 ): Promise<Position[]> {
+  if (n.id === 'near') return nearWallet(address, keys, previous, warnings)
+  if (n.id === 'cardano') return [await cardano(address)]
   if (Object.hasOwn(cosmos, n.id)) return cosmosBalance(n, address, warnings, previous)
   return [coin(n.symbol, await balance(n, address, keys, type), n.name, n.name)]
 }

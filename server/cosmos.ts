@@ -1,3 +1,4 @@
+import { cosmosYield } from './yields.ts'
 import { cosmos, stripAddress, type Network, type Position } from '../shared/model.ts'
 import { coin, firstAvailable, num, ProviderError, request } from './providers.ts'
 
@@ -51,6 +52,8 @@ export async function cosmosBalance(n: Network, address: string, warnings: strin
   if (n.id === 'injective') hosts.splice(1, 0, directory)
   else hosts.unshift(directory)
   const a = encodeURIComponent(address)
+  const validators = new Map<string, string>()
+  const pending = new Map<string, number>()
   const position = (validator: string, category: string, amount: number) => {
     if (!validator) throw new ProviderError('Missing staking validator.')
     return {
@@ -78,7 +81,9 @@ export async function cosmosBalance(n: Network, address: string, warnings: strin
         )
         return rows.map(({ delegation, balance }) => {
           if (balance.denom !== denom) throw new ProviderError('Incorrect staking denomination.')
-          return position(delegation.validator_address, 'Staking', num(balance.amount))
+          const p = position(delegation.validator_address, 'Staking', num(balance.amount))
+          validators.set(p.id, delegation.validator_address)
+          return p
         })
       },
     ],
@@ -101,8 +106,13 @@ export async function cosmosBalance(n: Network, address: string, warnings: strin
     [
       'Rewards',
       async (base) => {
-        const { total } = await request(base + '/distribution/v1beta1/delegators/' + a + '/rewards')
+        const { total, rewards } = await request(base + '/distribution/v1beta1/delegators/' + a + '/rewards')
         if (!Array.isArray(total)) throw new ProviderError('Invalid rewards.')
+        if (Array.isArray(rewards))
+          for (const row of rewards) {
+            const amount = row.reward?.find((t: { denom: string }) => t.denom === denom)?.amount
+            if (amount != null) pending.set(row.validator_address, num(amount) / unit)
+          }
         const reward = total.find((r) => r.denom === denom)
         return reward
           ? [
@@ -127,7 +137,7 @@ export async function cosmosBalance(n: Network, address: string, warnings: strin
   )
   if (results.every((r) => r.status === 'rejected'))
     throw new ProviderError('Cannot load ' + n.name + ' balances or staking.')
-  return results.flatMap((result, i) => {
+  const ps = results.flatMap((result, i) => {
     if (result.status === 'fulfilled') return result.value.filter((p) => p.quantity !== 0)
     const category = sources[i][0]
     const stale = previous.filter((p) => !p.manual && (i === 0 ? !p.protocol : p.category === category))
@@ -140,4 +150,7 @@ export async function cosmosBalance(n: Network, address: string, warnings: strin
     )
     return stale
   })
+  if (results[1].status === 'fulfilled')
+    await cosmosYield(ps, previous, validators, pending, hosts[0]).catch(() => {})
+  return ps
 }

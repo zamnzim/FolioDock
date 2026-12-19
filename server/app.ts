@@ -1,3 +1,4 @@
+import { tokenImage } from './tokens.ts'
 import Fastify from 'fastify'
 import cookie from '@fastify/cookie'
 import rateLimit from '@fastify/rate-limit'
@@ -44,6 +45,7 @@ const manual = z.object({
   price: z.number().min(0).max(1e16),
   protocol: z.string().trim().max(40).optional(),
   category: z.string().trim().max(40).optional(),
+  earned: z.number().finite().min(0).max(1e25).optional(),
   apy: z.number().min(-100).max(1e6).optional(),
 })
 
@@ -155,6 +157,14 @@ export async function makeApp(dir: string, password?: string) {
         reply.clearCookie('fd', { path: '/' })
         return { ok: true }
       })
+      api.get<{ Params: { source: string; id: string } }>('/icons/:source/:id', async (req, reply) => {
+        const key = req.params.source + '/' + req.params.id
+        if (!store.read().accounts.some((a) => a.positions.some((p) => p.logo === key)))
+          return reply.code(404).send()
+        const image = await tokenImage(key).catch(() => null)
+        if (!image) return reply.code(404).send()
+        return reply.header('cache-control', 'private, max-age=86400').type(image.type).send(image.bytes)
+      })
       api.get('/state', async () => view())
       api.post('/sync', { config: { rateLimit: { max: 10, timeWindow: 60000 } } }, async (req) => {
         const input = z.object({ id: id.optional() }).parse(req.body)
@@ -246,6 +256,7 @@ export async function makeApp(dir: string, password?: string) {
           for (const p of s.history) {
             delete p.values[uuid]
             delete p.defi[uuid]
+            if (p.staking) delete p.staking[uuid]
           }
           if (!s.accounts.length) s.history = []
         })
@@ -260,6 +271,7 @@ export async function makeApp(dir: string, password?: string) {
           a.positions = a.positions.filter((x) => x.id !== p.id || !x.manual)
           a.positions.push({
             ...p,
+            earnedSource: p.earned != null ? 'manual' : undefined,
             id: p.id || randomUUID(),
             manual: true,
             name: p.symbol,

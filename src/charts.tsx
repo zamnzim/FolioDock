@@ -8,7 +8,16 @@ import {
   ChartNoAxesCombined,
   Info,
 } from 'lucide-react'
-import { type Account, type Snapshot, sum, value, day, dailyPnL } from '../shared/model.ts'
+import {
+  type Account,
+  type Snapshot,
+  type Section,
+  positionKind,
+  sum,
+  value,
+  day,
+  dailyPnL,
+} from '../shared/model.ts'
 import { money, percent } from './format.ts'
 
 const periods = [
@@ -235,24 +244,26 @@ export function Balance({
   history,
   hidden,
   toggle,
-  defi = false,
+  section,
 }: {
   accounts: Account[]
   history: Snapshot[]
   hidden: boolean
   toggle: () => void
-  defi?: boolean
+  section?: Section
 }) {
   const [period, setPeriod] = useState(2)
   const days = periods[period][1]
-  const ps = accounts.flatMap((a) => a.positions).filter((p) => !defi || p.protocol)
+  const ps = accounts.flatMap((a) => a.positions).filter((p) => !section || positionKind(p) === section)
   const amount = sum(ps)
   const { delta, base, covered } = dailyPnL(ps)
   const points: Point[] = []
   const end = history.at(-1)?.at ?? Date.now()
   for (const p of history) {
     if (p.at < end - days * day) continue
-    const balances = defi ? p.defi : p.values
+    // Older snapshots mixed both categories. Keep those points in the overall chart only.
+    if (section && !p.staking) continue
+    const balances = section ? p[section]! : p.values
     if (accounts.some((a) => Object.hasOwn(balances, a.id)))
       points.push({ at: p.at, balance: accounts.reduce((n, a) => n + (balances[a.id] ?? 0), 0) })
   }
@@ -266,7 +277,7 @@ export function Balance({
     <section className="panel balance">
       <div className="balance-head">
         <div className="balance-label">
-          {defi ? 'Net DeFi value' : 'Total balance'}
+          {section === 'defi' ? 'Net DeFi value' : section === 'staking' ? 'Staking value' : 'Total balance'}
           <button
             className="bare eye"
             onClick={toggle}
@@ -334,18 +345,18 @@ const palette = ['#38e5b4', '#8685fa', '#ffb451', '#4aa6ff', '#e778ac', '#596782
 export function Allocation({
   accounts,
   hidden,
-  defi = false,
+  section,
 }: {
   accounts: Account[]
   hidden: boolean
-  defi?: boolean
+  section?: Section
 }) {
-  const [mode, setMode] = useState(defi ? 'Protocol' : 'Asset'),
+  const [mode, setMode] = useState(section === 'defi' ? 'Protocol' : 'Asset'),
     [hot, setHot] = useState<number>()
   const groups = new Map<string, number>()
   for (const a of accounts)
     for (const p of a.positions) {
-      if ((defi && !p.protocol) || value(p) <= 0) continue
+      if ((section && positionKind(p) !== section) || value(p) <= 0) continue
       const label =
         mode === 'Account'
           ? a.name
@@ -377,7 +388,7 @@ export function Allocation({
               setHot(undefined)
             }}
           >
-            {[defi ? 'Protocol' : 'Asset', 'Network', 'Account'].map((m) => (
+            {[section === 'defi' ? 'Protocol' : 'Asset', 'Network', 'Account'].map((m) => (
               <option key={m} value={m}>
                 {m}s
               </option>

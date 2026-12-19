@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import {
   LayoutDashboard,
   Layers,
+  Sprout,
   Wallet,
   Landmark,
   KeyRound,
@@ -32,6 +33,7 @@ const pages = [
   { id: 'overview', title: 'Overview', icon: LayoutDashboard },
   { id: 'assets', title: 'Assets', icon: Coins },
   { id: 'defi', title: 'DeFi positions', icon: Layers },
+  { id: 'staking', title: 'Staking', icon: Sprout },
   { id: 'wallets', title: 'Wallets', icon: Wallet },
   { id: 'exchanges', title: 'Exchanges', icon: Landmark },
   { id: 'keys', title: 'API keys', icon: KeyRound },
@@ -245,7 +247,7 @@ function App() {
             {['Portfolio', 'Connections'].map((group, index) => (
               <div className="nav-group" key={group}>
                 <div className="nav-title">{group}</div>
-                {pages.slice(3 * index, 3 * index + 3).map((p) => {
+                {(index ? pages.slice(4) : pages.slice(0, 4)).map((p) => {
                   const count =
                     p.id === 'wallets'
                       ? data.accounts.filter((a) => !a.exchange).length
@@ -357,8 +359,8 @@ function App() {
               <Dashboard account={account} />
             ) : page === 'assets' ? (
               <Holdings accounts={data.accounts} />
-            ) : page === 'defi' ? (
-              <Dashboard defi />
+            ) : page === 'defi' || page === 'staking' ? (
+              <Dashboard section={page} />
             ) : page === 'wallets' || page === 'exchanges' ? (
               <Accounts exchanges={page === 'exchanges'} />
             ) : page === 'keys' ? (

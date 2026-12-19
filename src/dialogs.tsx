@@ -18,6 +18,7 @@ import {
   ChevronsUpDown,
 } from 'lucide-react'
 import {
+  positionKind,
   type Provider,
   type Exchange,
   type Account,
@@ -44,6 +45,8 @@ function KeyIcon({ id }: { id: Provider }) {
     CoinGecko: '#aded58',
     DeBank: '#ff795e',
     Vybe: '#dd90fc',
+    Jupiter: '#94e2b4',
+    NearBlocks: '#b4c7ff',
     Blockchair: '#facf65',
   }
   const color = colors[id]
@@ -61,7 +64,8 @@ export function KeysPage() {
       <div className="management-intro">
         <p>
           Keys are encrypted on this server. Give exchanges read-only access and keep trading and withdrawals
-          disabled.
+          disabled. Jupiter, NearBlocks and CoinGecko work without keys at public limits. Kraken prices,
+          DefiLlama and DEX Screener need no setup.
         </p>
       </div>
       {['Exchanges', 'Wallets & market data'].map((section, i) => (
@@ -465,7 +469,7 @@ function KeyForm({ provider, connect }: { provider: Provider; connect?: boolean 
 
 function Manual({ a, p }: { a: Account; p?: Position }) {
   const { form, button, submit } = useForm()
-  const [defi, set] = useState(!!p?.protocol)
+  const [kind, set] = useState<string>(p ? positionKind(p) : 'asset')
   const [remove, confirm] = useState(false)
   return (
     <form
@@ -481,7 +485,8 @@ function Manual({ a, p }: { a: Account; p?: Position }) {
                 quantity: Number(f.get('quantity')),
                 price: Number(f.get('price')),
                 protocol: f.get('protocol') || undefined,
-                category: f.get('category') || undefined,
+                category: kind === 'staking' ? 'Staking' : f.get('category') || undefined,
+                earned: f.get('earned') ? Number(f.get('earned')) : undefined,
                 apy: f.get('apy') ? Number(f.get('apy')) : undefined,
               },
               undefined,
@@ -498,25 +503,42 @@ function Manual({ a, p }: { a: Account; p?: Position }) {
           <p>Manual values stay fixed until you edit them. Only add holdings missing from your sync.</p>
           <label>
             Type
-            <select value={defi ? 'defi' : 'asset'} onChange={(e) => set(e.target.value === 'defi')}>
+            <select value={kind} onChange={(e) => set(e.target.value)}>
               <option value="asset">Coin or token</option>
               <option value="defi">DeFi position</option>
+              <option value="staking">Staking</option>
             </select>
           </label>
           <label>
             Asset or pair
             <input name="symbol" required defaultValue={p?.symbol} placeholder="e.g. ETH" maxLength={32} />
           </label>
-          {defi && (
+          {kind !== 'asset' && (
             <div className="fields">
               <label>
-                Protocol
-                <input name="protocol" placeholder="e.g. Aave" required defaultValue={p?.protocol} />
+                {kind === 'staking' ? 'Validator or provider' : 'Protocol'}
+                <input
+                  name="protocol"
+                  placeholder={kind === 'staking' ? 'e.g. Lido' : 'e.g. Aave'}
+                  required
+                  defaultValue={p?.protocol}
+                />
               </label>
-              <label>
-                Strategy
-                <input name="category" defaultValue={p?.category} placeholder="Lending" />
-              </label>
+              {kind === 'staking' ? (
+                <label>
+                  Total earned (tokens) · optional
+                  <input name="earned" type="number" min="0" step="any" defaultValue={p?.earned} />
+                </label>
+              ) : (
+                <label>
+                  Strategy
+                  <input
+                    name="category"
+                    defaultValue={p?.category === 'Staking' ? '' : p?.category}
+                    placeholder="Lending"
+                  />
+                </label>
+              )}
             </div>
           )}
           <div className="fields">
@@ -529,13 +551,17 @@ function Manual({ a, p }: { a: Account; p?: Position }) {
               <input type="number" step="any" min={0} name="price" defaultValue={p?.price ?? ''} required />
             </label>
           </div>
-          {defi && (
+          {kind !== 'asset' && (
             <label>
               APY (%) · optional
               <input type="number" step="any" name="apy" defaultValue={p?.apy} />
             </label>
           )}
-          <p className="hint">Use a negative quantity for debt.</p>
+          <p className="hint">
+            {kind === 'staking'
+              ? 'Enter current holdings including compounded rewards. Earnings are for reference only.'
+              : 'Use a negative quantity for debt.'}
+          </p>
         </>
       )}
       {button(remove ? 'Confirm removal' : 'Save position', remove)}
@@ -578,7 +604,7 @@ function Finder() {
           <Row
             key={a.id}
             title={a.name}
-            icon={<Logo id={a.symbol} />}
+            icon={<Logo id={a.symbol} logo={a.logo} />}
             subtitle={a.symbol + (hidden ? '' : ' · ' + money(a.value))}
             onClick={() => open({ kind: 'asset', asset: a })}
           />
@@ -792,7 +818,7 @@ function Content({ m }: { m: Modal }) {
       return (
         <div className="options">
           <div className="identity">
-            <Logo id={a.symbol} size={44} />
+            <Logo id={a.symbol} logo={a.logo} size={44} />
             <div>
               <h2>{money(a.price)}</h2>
               <small>{a.symbol} · USD</small>
@@ -819,6 +845,7 @@ function Content({ m }: { m: Modal }) {
               }
             />
           ))}
+          {a.priceSource && <small>Price from {a.priceSource}</small>}
           {a.entries[0]?.p.contract && <code>{a.entries[0].p.contract}</code>}
         </div>
       )
@@ -828,7 +855,7 @@ function Content({ m }: { m: Modal }) {
       return (
         <div className="options">
           <div className="identity">
-            <Logo id={p.protocol!} fallback={p.symbol} />
+            <Logo id={p.protocol || p.symbol} fallback={p.symbol} />
             <div>
               <h3>{p.symbol}</h3>
               <small>
@@ -838,9 +865,39 @@ function Content({ m }: { m: Modal }) {
           </div>
           <h2>{hidden ? '••••' : money(p.price == null ? null : value(p))}</h2>
           <p>
-            {p.name} {p.apy != null ? ' · ' + p.apy.toFixed(2) + '% APY' : ''}
+            {p.name}{' '}
+            {p.apy != null && positionKind(p) !== 'staking' ? ' · ' + p.apy.toFixed(2) + '% APY' : ''}
           </p>
-          {p.coinId && (
+          {positionKind(p) === 'staking' && (
+            <>
+              <div className="stake-detail">
+                <div>
+                  <small>Total earned</small>
+                  <b>{hidden ? '••••' : p.earned == null ? '—' : quantity(p.earned) + ' ' + p.symbol}</b>
+                </div>
+                <div>
+                  <small>APY</small>
+                  <b>{p.apy == null ? '—' : p.apy.toFixed(2) + '%'}</b>
+                </div>
+              </div>
+              {p.pending != null && (
+                <p>Unclaimed rewards · {hidden ? '••••' : quantity(p.pending) + ' ' + p.symbol}</p>
+              )}
+              <small>
+                {p.earnedSource === 'tracked'
+                  ? 'Includes observed rewards only. Claims and skipped epochs between syncs may be missing.'
+                  : p.earnedSource === 'estimated'
+                    ? 'Estimated from current pool balances minus net deposits. Incomplete history or transfers can affect earnings.'
+                    : p.earnedSource === 'manual'
+                      ? 'Manually entered earnings.'
+                      : p.earned == null
+                        ? 'Reward history unavailable for this position.'
+                        : 'Earnings reported by the provider.'}
+              </small>
+              {p.apySource && <small>{p.apySource}.</small>}
+            </>
+          )}
+          {!p.aggregate && (p.coinId || positionKind(p) === 'staking') && (
             <p>
               {hidden ? '••••' : quantity(p.quantity)} {p.symbol}
             </p>
@@ -898,7 +955,7 @@ export function Dialog({ m }: { m: Modal }) {
     remove: 'Remove account',
     holding: m.kind === 'holding' && m.position ? 'Edit position' : 'Add manual position',
     asset: m.kind === 'asset' ? m.asset.name : '',
-    position: m.kind === 'position' ? m.position.protocol : '',
+    position: m.kind === 'position' ? m.position.protocol || m.position.chain : '',
     add: 'Add account',
     workspace: 'Portfolio',
     search: 'Quick search',

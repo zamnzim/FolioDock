@@ -1067,6 +1067,105 @@ tbody tr:hover,
 .position-row small {
   margin-top: 3px;
 }
+.overview-positions {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+.staking-list .defi-total {
+  background: linear-gradient(100deg, #22223c, #191e2d);
+  border-color: #33334c;
+}
+.stake:not(.compact) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.15fr) minmax(80px, 0.65fr) 16px;
+  gap: 18px;
+  padding-block: 19px;
+}
+.stake:not(.compact) .right {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.stake-earned small,
+.stake-apy small {
+  margin: 0 0 3px;
+}
+.stake-detail {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  padding: 16px;
+  border-radius: 12px;
+  background: #182229;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.stake-detail small {
+  margin-bottom: 6px;
+}
+.stake-detail b {
+  font-size: 15px;
+  color: var(--mint);
+}
+.pool:not(:last-child) {
+  border-bottom: 1px solid var(--edge);
+}
+.pair-icons {
+  display: flex;
+  flex-shrink: 0;
+}
+.pair-icons .logo + .logo {
+  margin-left: -10px;
+  box-shadow: 0 0 0 2px var(--panel);
+  border-radius: 50%;
+}
+.pool-toggle {
+  border: 0;
+}
+.pool-toggle .right {
+  margin-left: auto;
+}
+.pool-toggle svg,
+.stake > svg {
+  color: var(--muted);
+  transition: transform 0.22s;
+}
+.pool-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.pool-details {
+  margin: 0 var(--pad) 16px;
+  background: #0e1118;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 15px 18px;
+  animation: reveal 0.25s ease both;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pool-details .row-between {
+  padding-block: 5px;
+}
+.pool-heading {
+  margin: 14px 0 6px;
+  font-weight: 550;
+  color: var(--mint);
+}
+.pool-details .identity b {
+  font-weight: 450;
+}
+@media (max-width: 680px) {
+  .stake:not(.compact) {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 14px 8px;
+    padding-block: 16px;
+  }
+  .stake-earned {
+    text-align: left;
+  }
+  .stake > svg {
+    display: none;
+  }
+}
 footer {
   padding: 32px 0;
   display: flex;

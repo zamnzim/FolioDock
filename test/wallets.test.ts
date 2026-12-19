@@ -140,7 +140,7 @@ test('NEAR implicit and named accounts are accepted only with the correct public
         : {},
   )
   assert.equal((await wallet(account('near', address), {}, []))[0].quantity, 1.5)
-  assert.equal(calls[1].hostname, 'rpc.mainnet.fastnear.com')
+  assert.ok(calls.some((u) => u.hostname === 'rpc.mainnet.fastnear.com'))
 })
 
 test('INJ bank balance, paged validator delegations, unbonding and pending rewards are distinct', async (t) => {
@@ -185,7 +185,7 @@ test('INJ bank balance, paged validator delegations, unbonding and pending rewar
     [undefined, 'Staking', 'Staking', 'Unbonding', 'Rewards'],
   )
   assert.equal(new Set(ps.map((p) => p.id)).size, 5)
-  assert.equal(requests.length, 5)
+  assert.equal(requests.filter((r) => /delegations|rewards|balances/.test(r.pathname)).length, 5)
   t.mock.restoreAll()
   mock(t, (u) => (u.host === 'api.coinbase.com' ? { data: { rates: { INJ: '0.05' } } } : {}))
   await prices(ps, {})
