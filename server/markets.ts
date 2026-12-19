@@ -69,7 +69,7 @@ const networkNames: Record<string, string> = {
   xdai: 'xdai',
   'gnosis chain': 'xdai',
 }
-function contractKey(p: Position) {
+export function contractKey(p: Position) {
   if (!p.contract) return
   const network = networkNames[p.chain.toLowerCase()]
   if (!network) return

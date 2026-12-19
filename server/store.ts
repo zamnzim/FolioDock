@@ -26,6 +26,8 @@ import {
 } from '../shared/model.ts'
 import { coinbase, kraken, prices, ProviderError, type Keys } from './providers.ts'
 import type { MarketCache } from './markets.ts'
+import { importTrades, type HistoryCache } from './trades.ts'
+import { nftLogo } from './artwork.ts'
 import { monitor, checked } from './health.ts'
 import type { Health, Position } from '../shared/model.ts'
 import { supplement, classify } from './extra.ts'
@@ -54,7 +56,7 @@ export function portfolioView(s: State) {
     for (const p of a.positions) {
       if (p.assetClass === 'nft') {
         const { artUrl, artMetadata, logo, ...item } = p
-        positions.push(s.showNftArtwork ? { ...item, logo } : item)
+        positions.push(s.showNftArtwork ? { ...item, logo: nftLogo(p) } : item)
       } else if (!min || positionKind(p) !== 'asset' || meetsMinimum(totals.get(holdingKey(p))!, min))
         positions.push(p)
       else if (p.manual) hiddenManual.push(p)
@@ -233,16 +235,20 @@ export function record(s: State, now = Date.now()) {
     const age = now - p.at
     const bucket = age < day * 2 ? 300000 : age < day * 32 ? 3600000 : day
     if (age > day * 730) continue
-    if (age > day * 2) p.prices = {}
-    entries.set(bucket + '-' + Math.floor(p.at / bucket), p)
+    // Retain sampled token prices along with hourly/daily balances for longer comparisons.
+    const key = bucket + '-' + Math.floor(p.at / bucket)
+    if (age > day * 2 && Object.hasOwn(p.prices, 'ticker:USD')) {
+      const { 'ticker:USD': usd, ...prices } = p.prices
+      entries.set(key, { ...p, prices })
+    } else entries.set(key, p)
   }
   s.history = [...entries.values()]
 }
 
-export async function refresh(s: State, only?: string, cache?: MarketCache) {
-  return monitor(s, () => syncAccounts(s, only, cache))
+export async function refresh(s: State, only?: string, cache?: MarketCache, historyCache?: HistoryCache) {
+  return monitor(s, () => syncAccounts(s, only, cache, historyCache))
 }
-async function syncAccounts(s: State, only?: string, cache?: MarketCache) {
+async function syncAccounts(s: State, only?: string, cache?: MarketCache, historyCache?: HistoryCache) {
   const selected = s.accounts.filter((a) => !only || a.id === only)
   const previous = new Map(selected.map((a) => [a.id, a.positions]))
   const fresh = new Set<Account>()
@@ -259,6 +265,12 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache) {
           : a.exchange === 'Kraken'
             ? await checked('Kraken', () => kraken(key!, warnings))
             : await wallet(a, s.keys, warnings, cache)
+      if (a.exchange && key && !a.manualOnly) {
+        delete a.closed
+        await importTrades(a, key, positions, warnings, historyCache).catch(() =>
+          warnings.push('Trade history incomplete. Balances are still available.'),
+        )
+      }
       if (!a.exchange && !a.manualOnly) positions = await supplement(a, s.keys, positions, warnings)
       a.positions = [...positions.filter((p) => p.quantity !== 0), ...a.positions.filter((p) => p.manual)]
       a.warnings = warnings

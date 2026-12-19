@@ -1,6 +1,6 @@
 # FolioDock
 
-A self-hosted, read-only dashboard for multiple crypto and DeFi portfolios. Track tokens, tokenized stocks, NFTs, Coinbase and Kraken balances, staking rewards, liquidity pools, daily movers and estimated P&L in one place.
+A self-hosted, read-only dashboard for multiple crypto and DeFi portfolios. Track tokens, tokenized stocks, NFTs, Coinbase and Kraken balances, staking rewards, liquidity pools, daily movers, average entry and trade P&L in one place.
 
 [Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Portfolios](#managing-portfolios) · [EVM coverage](#all-evm-networks) · [Assets and totals](#assets-and-totals) · [API status](#api-status-and-fallbacks) · [Screenshots](#screenshots) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
 
@@ -17,7 +17,7 @@ A self-hosted, read-only dashboard for multiple crypto and DeFi portfolios. Trac
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.6.1`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.7.0`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
 | Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. You can explore the demo without API keys. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.6.1 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.6.1) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.6.1-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.6.1-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.7.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.7.0) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.7.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.7.0-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.6.1-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.7.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.6.1` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.7.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.6.1
+  ghcr.io/zamnzim/foliodock:0.7.0
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -193,7 +193,7 @@ Matching holdings share a row. For example, ETH on Ethereum and Base appears wit
 
 ![ETH details with the balance split across Ethereum, Base, Coinbase and Kraken](docs/screenshots/asset-locations.png)
 
-**24h %** shows the percentage change in price for tokens and stocks. **Price** is the current unit price and **Value** is what you own at that price. The portfolio’s **24h P&L** remains an estimate of the dollar change on current holdings. A dash means there is no reliable comparison.
+**24h %** shows the daily price change by default. **Price** is the current unit price and **Value** is what you own at that price. Switch to [P&L or From entry](#average-entry-and-trade-pl) to compare exchange returns. The change column always shows a percentage. A dash means there is no reliable comparison.
 
 Open **Assets** or an individual wallet or exchange to switch between **Tokens**, **Stocks** and **NFTs**. Each tab shows its own subtotal. Stocks include recognized xStocks, Robinhood stock tokens and manual stock entries. To enter a holding yourself, open an account and choose **+ Position**.
 
@@ -201,11 +201,38 @@ Open **Assets** or an individual wallet or exchange to switch between **Tokens**
 | --- | --- |
 | **Minimum asset value (USD)** | Enter `0.10` to hide tokens and stocks worth less than ten cents from Assets, wallet and portfolio totals, allocation, P&L and Biggest movers. A holding worth exactly $0.10 stays visible. FolioDock combines matching balances across accounts before comparing the unrounded value. For example, two $0.06 balances of the same asset count as $0.12. NFTs, staking, DeFi and debts remain visible. |
 | **Include NFT values in portfolio totals** | Off by default. Turn it on to include NFT estimates and manually entered prices in portfolio and wallet totals, allocation and history. A collection floor is an estimate. The individual NFT may sell for a different amount. |
-| **Show NFT artwork** | Off by default. Turn this on to load artwork through your server. After upgrading, refresh your wallet once to pick up missing image links. Open **Assets → NFTs** and select a card for a larger preview. |
+| **Show NFT artwork** | Off by default. Turn this on to load artwork through your server. If an image is missing, refresh the wallet and reopen the NFT. Open **Assets → NFTs** and select a card for a larger preview. |
 
 [View Settings with a $0.10 minimum](docs/screenshots/settings.png)
 
 A positive minimum also hides unpriced tokens and stocks. An NFT with no market price still appears under **NFTs**. The filter keeps the underlying balances and applies to each snapshot separately. Older snapshots from before 0.3.0 lack individual values, so the filtered portfolio chart skips them. Set the minimum back to `0` to restore all assets and the full chart. Hidden manual entries remain editable on their account.
+
+### Average entry and trade P&L
+
+1. In **API keys**, use a [Coinbase View key](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-fills) or a Kraken Spot key. On Kraken, keep **Query Funds** for balances and add [**Query closed orders & trades**](https://docs.kraken.com/api-reference/account-data/get-trades-history) and [**Query ledger entries**](https://docs.kraken.com/api-reference/account-data/get-ledgers-info). Keep trading, transfers and withdrawals disabled.
+2. Connect the exchange under **Exchanges** if needed, then select **Refresh balances**. FolioDock checks Kraken’s ledger for [instant purchases and sales](https://support.kraken.com/in/articles/how-to-use-our-api-for-taxes). If Coinbase Advanced fills leave a balance unexplained, it also checks [retail transactions](https://docs.cdp.coinbase.com/coinbase-app/track-apis/transactions) for that asset.
+3. In **Assets**, choose **5m**, **1h**, **24h**, **7d**, **30d**, **90d** or **1y**. Select an asset to see its average entry and covered quantity. Expand **Trade breakdown** for remaining cost, unrealized gains and realized gains across imported sales.
+
+| View | What the percentage measures |
+| --- | --- |
+| **Price** | The change in the asset’s market price over the selected period. This is the default. |
+| **P&L** | The gain or loss during the period, including sales and reported fees, divided by opening market value plus purchases. Buying more units does not create a gain. |
+| **From entry** | The unrealized gain or loss on remaining units divided by their cost. The time range changes the chart. The percentage always uses the current average entry. |
+
+Each exchange has its own moving average. For example, buying two units for $100 each and another for $130 gives an average of $110 before fees. Selling one for $150 realizes $40 and leaves two units at $110 each. Selling the last unit resets the cost for the next purchase. When several exchanges match, the combined average weights each by the quantity still held.
+
+On **Overview** or an exchange page, select **Trade P&L** above the balance chart when matched trades are available. The chart uses the quantities held at each point, including positions sold during the period. The gain equals ending value plus net sale proceeds minus opening value and purchase costs. **Balance** shows the full portfolio value, including deposits and withdrawals.
+
+| Trade P&L over time | Average entry and sales |
+| :---: | :---: |
+| [![Trade P&L for matched exchange positions](docs/screenshots/trade-chart.png)](docs/screenshots/trade-chart.png) | [![Asset detail with exchange averages and realized and unrealized gains](docs/screenshots/trade-detail.png)](docs/screenshots/trade-detail.png) |
+
+**Coverage and estimates**
+
+- Only spot purchases and sales that reconcile with the exchange balance qualify. USD is the reporting currency. USDC and USDT trades use an estimated $1 conversion. Some Coinbase retail trades use the reported USD equivalent. Crypto swaps without a supported dollar quote and margin positions are outside this calculation.
+- An asterisk marks partial coverage, such as ETH held both in a wallet and on an exchange. Only covered units contribute to the return. A dash can mean missing permissions, transfers, rewards, an incomplete trade record or a missing price. Kraken Earn can share an average with spot balances. Sales on that combined balance count once in the exchange chart.
+- Public [Kraken](https://docs.kraken.com/api-reference/market-data/get-ohlc-data) and [Coinbase](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles) price history, saved prices and available token or stock references provide comparisons. Market coverage varies by interval. Live quotes update the value of current holdings. Refresh balances to import new trades.
+- Imports are bounded per refresh at 24 pages each for Kraken trades and ledger entries, 30 pages for Coinbase fills, and up to 12 pages per retail account for 24 Coinbase assets. The first Kraken import can take several minutes on large accounts. FolioDock [paces history requests](https://docs.kraken.com/exchange/guides/rest/ratelimits) and can reuse older pages in memory for up to six hours if the newest page is unchanged. If an import fails, check **API keys → API status** and the exchange warnings. Balances remain available. Treat returns as portfolio estimates and keep exchange statements for tax reporting.
 
 ### Staking and liquidity pools
 
@@ -217,7 +244,7 @@ A positive minimum also hides unpriced tokens and stocks. An NFT with no market 
 
 #### Kraken Earn
 
-If Kraken is already connected, select **Refresh balances** and open **Staking**. To connect for the first time, save a Kraken Spot key with **Query Funds** only under **API keys**, then choose **Exchanges → Connect exchange → Kraken**. Leave trading, withdrawals and transfers disabled. FolioDock never moves funds.
+If Kraken is already connected, select **Refresh balances** and open **Staking**. To connect for the first time, save a Kraken Spot key with **Query Funds** under **API keys**, then choose **Exchanges → Connect exchange → Kraken**. Leave trading, withdrawals and transfers disabled. FolioDock never moves funds.
 
 - **Kraken Earn** shows active [allocations](https://docs.kraken.com/api-reference/earn/list-earn-allocations) including Auto Earn. Open a row to see the strategy, total rewards in tokens and Kraken’s [estimated APR](https://docs.kraken.com/api-reference/earn/list-earn-strategies) where available. The displayed APR is an annual rate before compounding. A dash means Kraken did not provide that information.
 - The remaining spot amount stays in **Assets**. For example, if you have 120 DOT including 100 DOT in Earn, Staking shows 100 DOT and Assets shows 20 DOT. Previously credited rewards do not increase the portfolio total a second time. Review any manual positions for overlap.
@@ -276,7 +303,7 @@ EVM token and DeFi lookups can fall back from DeBank to Zerion and then to explo
 - **All EVM networks** checks Ethereum for NFTs by default. OpenSea, Zerion and Blockscout extend the scan to their supported networks. A Blockscout PRO key can enable Robinhood Chain NFT discovery where the plan allows. Individual chain wallets query that network when supported. On Ethereum the token holdings endpoint supplies NFT identifiers and metadata, with a second route available if it fails.
 - **Base and Polygon** use public RPCs for native balances, common ERC-20 contracts and previously discovered holdings. Use OpenSea, Zerion or a working Blockscout PRO key to discover new NFTs on these two networks. If discovery fails, FolioDock can check ownership of up to 50 saved items via [ERC-721](https://eips.ethereum.org/EIPS/eip-721) or [ERC-1155](https://eips.ethereum.org/EIPS/eip-1155) per network.
 - Discovery is limited to 1,000 NFTs per provider and network, with floor requests for up to 24 collections per network per refresh. Provider coverage, spam filtering and missing metadata may affect results. Unpriced NFTs show a dash and contribute nothing to totals.
-- **Artwork privacy** depends on your setting. When enabled, the artwork host or gateway can see your server’s IP address and the requested file. FolioDock only fetches links associated with your holdings. The [artwork proxy](server/artwork.ts) checks HTTPS destinations, rejects private addresses and redirects, and serves supported PNG, JPEG, WebP and GIF files up to 24 MiB. IPFS and Arweave links use public gateways. Images that require a signature, a redirect or an unsupported format may show a placeholder.
+- **Artwork privacy** depends on your setting. When enabled, the artwork host or gateway can see your server’s IP address and the requested file. FolioDock only fetches links associated with your holdings. The [artwork proxy](server/artwork.ts) checks HTTPS destinations, rejects private addresses and redirects, and serves supported PNG, JPEG, WebP and GIF files up to 24 MiB. If a preview is missing or broken on Robinhood Chain or another supported EVM network, FolioDock can query the contract’s ERC-721 `tokenURI` or ERC-1155 `uri` using the contract and token ID. IPFS requests can try Pinata, ipfs.io and dweb.link. Arweave links use arweave.net. Images that require a signature, a redirect or an unsupported format may show a placeholder.
 
 ## Configuration
 
@@ -328,7 +355,7 @@ Encrypt backups separately and keep any custom password safe. To restore, stop t
 
 ### Update FolioDock
 
-Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep your original `.env` and data volume. Upgrades from versions before 0.5.0 move existing data into **My portfolio**. To roll back to an older version, restore your pre-upgrade backup. After upgrading, select **Refresh balances** for existing All EVM wallets.
+Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep your original `.env` and data volume. Upgrades from versions before 0.5.0 move existing data into **My portfolio**. To roll back to an older version, restore your pre-upgrade backup. After upgrading, select **Refresh balances** for existing wallets and exchanges to load new coverage and [trade history](#average-entry-and-trade-pl).
 
 - **Docker Compose** — Run `docker compose pull`, then `docker compose up -d --wait` in the same project directory to update `latest`. To stay on a specific release, replace `latest` with its version in `compose.yaml`.
 - **Docker run** — Pull the new image first. Run `docker stop foliodock` and `docker rm foliodock`. Repeat the [run command](#docker-run) with the new tag, the same volume and your original options.
@@ -348,6 +375,7 @@ Back up first and check the [latest release](https://github.com/zamnzim/FolioDoc
 | `/data/access-code` is missing | If you set `FOLIODOCK_PASSWORD`, sign in with that password. Otherwise check the container logs and volume permissions. |
 | Startup fails after an update | Confirm the original volume is mounted at `/data` and the original password settings are still in use. |
 | Dashboard shows sample balances | Unlock **My portfolio** once. If the demo appears again after setup, check that you mounted the original data volume. |
+| NFT appears without artwork | Enable **Settings → Show NFT artwork**, refresh the wallet and open **Assets → NFTs**. If the [artwork hosts](#nft-coverage) are rate-limited, reopen the page later. |
 | Missing a Robinhood Chain holding | Refresh the wallet, confirm the address is on mainnet, set the minimum asset value to zero and check [EVM coverage](#all-evm-networks) and API status. |
 
 ## Screenshots
@@ -426,8 +454,8 @@ The network picker includes 167 entries derived from Ledger's currency catalog a
 | Cardano and NEAR | [Koios](https://developers.cardano.org/docs/get-started/koios/) for Cardano accounts and payment addresses. NEAR mainnet RPC reads liquid and pool balances. [FastNEAR](https://docs.fastnear.com/api/v1/account-staking), NearBlocks and KitWallet help discover pools and deposits. |
 | Cosmos networks | [17 configured networks](shared/model.ts) including Injective. Public REST providers and Cosmos Directory supply native balances, staking delegations, unbonding and pending native rewards where supported. See [endpoints](server/cosmos.ts). |
 | Other networks | Blockchair, Blockbook and BlockCypher for supported UTXO chains. Public APIs for XRP, TRON, Stellar, Algorand, Sui, Aptos, Tezos, TON, Kaspa, VeChain, Hedera, MultiversX, Stacks, Waves, Filecoin and Flow. See [explorers and RPCs](server/explorers.ts). |
-| Coinbase | One [Advanced Trade account connection](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts) per portfolio. Use a Coinbase App ECDSA / ES256 key name and matching API private key in PEM format with View permission only. Includes available and held amounts. |
-| Kraken | One [Kraken Spot API connection](https://docs.kraken.com/exchange/guides/rest/authentication) per portfolio with Query Funds permission only. [Kraken Earn](#kraken-earn) appears under Staking with rewards and estimated APR when available. |
+| Coinbase | One [Advanced Trade account connection](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts) per portfolio. Use a Coinbase App ECDSA / ES256 key name and matching API private key in PEM format with View permission only. Includes available and held amounts and [trade history](#average-entry-and-trade-pl) when available. |
+| Kraken | One [Kraken Spot API connection](https://docs.kraken.com/exchange/guides/rest/authentication) per portfolio with Query Funds permission for balances. See [average entry](#average-entry-and-trade-pl) for optional trade and ledger permissions. [Kraken Earn](#kraken-earn) appears under Staking with rewards and estimated APR when available. |
 | Prices | [Jupiter references for xStocks](#xstock-reference-prices). Crypto prices use Coinbase and Kraken first, then available provider quotes, [Jupiter](https://developers.jup.ag/docs/portal/setup), optional DefiLlama Pro or CryptoCompare, [CoinGecko](https://docs.coingecko.com/reference/endpoint-overview), [DefiLlama](https://api-docs.defillama.com/) and [DEX Screener](https://docs.dexscreener.com/api/reference). Fallbacks depend on network, token identity and market coverage. See [pricing logic](server/markets.ts). |
 
 Public explorers can rate-limit or block requests. Check the account’s sync warnings for incomplete or stale balances. For unsupported assets use **Manual tracking only**, or open an account and select **+ Position**. Enter a quantity and unit price in USD. Use a negative quantity for a liability. For a net USD position, use quantity 1 and the current net value as the unit price, or quantity −1 for net debt. Manual values stay fixed until edited. Check for overlap with receipt tokens or new provider coverage.
@@ -440,7 +468,7 @@ Public explorers can rate-limit or block requests. Check the account’s sync wa
 - **Total balance** adds visible priced tokens and stocks, staking, net DeFi positions and optionally NFTs. Each liquidity pool contributes its value once. Allocation shows positive gross values. Debts reduce the balance and are omitted from the ring.
 - **Total earned** shows reported rewards when available, including the stake account’s cumulative rewards for delegated ADA. NEAR earnings are estimates from current pool balances minus net deposits. Solana tracks [observed epoch rewards](https://solana.com/developers/docs/rpc/http/getinflationreward). Cosmos tracks pending rewards and subsequent increases. Missed epochs, transfers and claims between syncs can affect estimates. Earnings shown beside a stake do not increase the total a second time.
 - **Estimated APY** uses the last NEAR epoch and validator commission, recent Cardano pool returns, the last observed Solana epoch, or Cosmos issuance and fees as available. A dash means the provider lacks sufficient data.
-- **24h P&L** estimates market movement on current quantities using available 24-hour price changes or comparable local price snapshots. Hover the info icon for coverage. This excludes transaction history, realized gains, fees and actual cost basis. It is unsuitable for tax reporting.
+- **24h P&L** estimates market movement on current quantities using available 24-hour price changes or comparable local price snapshots. Hover the info icon for coverage. For trade history, realized gains, fees and remaining cost, open [Trade P&L](#average-entry-and-trade-pl).
 - **Balance history** includes deposits, withdrawals and changes in coverage. Snapshots use five-minute buckets for two days, hourly buckets for the next 30 days, and daily buckets up to two years. Removing an account also removes its values from history.
 - **Biggest movers** ranks coins by absolute daily percentage change. Live sparklines build from local snapshots. An unavailable price or APY is shown as a dash. Verify balances directly with your providers before acting on them.
 
@@ -451,7 +479,7 @@ Public explorers can rate-limit or block requests. Check the account’s sync wa
 
 FolioDock is a single-user application. It stores accounts, keys and history in an AES-256-GCM encrypted file under `/data`, using a key derived with scrypt. The server uses an HTTP-only SameSite session cookie. Sessions expire after 12 hours or a server restart. **Lock portfolio** ends the current browser session. The eye icon only masks amounts on screen.
 
-Address sync sends public addresses to the selected indexers, explorers and RPCs, including fallback providers. Market providers receive asset identifiers. NFT lookups send addresses and collection identifiers to the relevant providers. The server can request [token icons](server/tokens.ts) from xStocks, Robinhood, Jupiter and Kraken. Contacting NFT metadata and artwork hosts for previews requires enabling **Show NFT artwork**. The browser loads the resulting images from FolioDock. Exchanges receive authenticated balance requests. Manual-only wallets skip network lookups. The dashboard API never returns saved API credentials.
+Address sync sends public addresses to the selected indexers, explorers and RPCs, including fallback providers. Market providers receive asset identifiers. NFT lookups send addresses and collection identifiers to the relevant providers. The server can request [token icons](server/tokens.ts) from xStocks, Robinhood, Jupiter and Kraken. Contacting NFT metadata and artwork hosts for previews requires enabling **Show NFT artwork**. The browser loads the resulting images from FolioDock. Exchanges receive authenticated read requests for balances and trade history. FolioDock saves calculated cost and gain records in the encrypted portfolio. Public price requests omit quantities, trade IDs and exchange credentials. Manual-only wallets skip network lookups. The dashboard API never returns saved API credentials.
 
 </details>
 

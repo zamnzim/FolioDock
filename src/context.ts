@@ -1,3 +1,4 @@
+import type { Measure, WindowName } from '../shared/performance.ts'
 import { createContext, useContext } from 'react'
 import type { Account, Portfolio, Exchange, Position, Provider } from '../shared/model.ts'
 import type { Asset } from './format.ts'
@@ -15,7 +16,10 @@ export type Modal =
   | { kind: 'position'; account: Account; position: Position }
   | { kind: 'asset'; asset: Asset }
   | { kind: 'add' | 'search' | 'workspace' | 'settings' | 'notices' | 'logout' }
+export type Comparison = { mode: Measure; range: WindowName }
 export type Workspace = {
+  comparison: Comparison
+  compare: (value: Comparison) => void
   scope: string
   data: Data
   livePrices: boolean
@@ -70,12 +74,12 @@ export const keyInfo: Record<Provider, { detail: string; hint: string; url: stri
   },
   Coinbase: {
     detail: 'Advanced Trade balances',
-    hint: 'Create a Coinbase App ECDSA key with View permission only. Paste the key name and the matching API private key.',
+    hint: 'Create a Coinbase App ECDSA key with View permission only. FolioDock reads balances, fills and purchases for average entry. Paste the key name and matching private key.',
     url: 'https://portal.cdp.coinbase.com/access/api',
   },
   Kraken: {
     detail: 'Spot and Earn balances',
-    hint: 'Use a spot API key with Query Funds permission only. Earn balances appear in Staking. Keep transfers, trading and withdrawals disabled.',
+    hint: 'Use Query Funds for balances and Earn. For average entry, also allow Query closed orders & trades and Query ledger entries. Keep trading, transfers and withdrawals disabled.',
     url: 'https://pro.kraken.com/app/settings/api',
   },
   Helius: {

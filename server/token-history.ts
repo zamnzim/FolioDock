@@ -22,12 +22,18 @@ function compare(p: Position, baseline: number) {
 
 // Request public history in batches and cache each ID separately, so two
 // portfolios with overlapping assets do not repeat the same lookup.
-async function historical(ids: string[], cache: MarketCache, cutoff: number) {
+export async function historical(
+  ids: string[],
+  cache: MarketCache,
+  cutoff: number,
+  range = '24h',
+  gap = hour,
+) {
   const prices = new Map<string, number>()
   const when = Math.floor(cutoff / 300000) * 300
   for (let i = 0; i < ids.length && i < 245; i += 35) {
     const batch = ids.slice(i, i + 35)
-    const key = (id: string) => 'token-history/' + id
+    const key = (id: string) => 'token-history/' + range + '/' + id
     const missing = batch.filter((id) => (cache.get(key(id))?.until ?? 0) <= Date.now())
     const response = missing.length
       ? get('https://coins.llama.fi/prices/historical/' + when + '/' + missing.join(','))
@@ -44,16 +50,16 @@ async function historical(ids: string[], cache: MarketCache, cutoff: number) {
             if (
               !valid(value) ||
               !valid(at) ||
-              Math.abs(at - cutoff) > hour ||
+              Math.abs(at - cutoff) > gap ||
               Number(item?.confidence ?? 1) < 0.5
             )
               return null
             return { value, at }
           },
-          300000,
+          Math.min(gap / 2, 300000),
           120000,
         )
-        if (bar && Math.abs(bar.at - cutoff) <= hour) prices.set(id, bar.value)
+        if (bar && Math.abs(bar.at - cutoff) <= gap) prices.set(id, bar.value)
       }),
     )
   }

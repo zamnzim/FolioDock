@@ -1,3 +1,4 @@
+import type { HistoryCache } from './trades.ts'
 import { InputError } from './addresses.ts'
 import { livePrices } from './live.ts'
 import { ticker } from './ticker.ts'
@@ -11,6 +12,7 @@ export function portfolio(store: Store, id: string, feeds: MarketCache) {
   let busy = false
   let lastAttempt = Date.now()
   const live = livePrices(feeds)
+  const historyCache: HistoryCache = new Map()
   const latest = () => live.read(store.read(id))
   const stream = ticker(() => latest().accounts)
   const view = () => ({ ...portfolioView(latest()), busy, portfolioId: id, portfolios: store.list() })
@@ -18,6 +20,8 @@ export function portfolio(store: Store, id: string, feeds: MarketCache) {
     if (busy) throw new InputError('A sync is in progress. Try again shortly.')
     const s = structuredClone(latest())
     action(s)
+    if (s.keys.Kraken?.key !== latest().keys.Kraken?.key || !s.accounts.some((a) => a.exchange === 'Kraken'))
+      historyCache.clear()
     store.save(s, id)
   }
   async function sync(only?: string) {
@@ -25,7 +29,7 @@ export function portfolio(store: Store, id: string, feeds: MarketCache) {
     busy = true
     try {
       const next = structuredClone(latest())
-      await refresh(next, only, feeds)
+      await refresh(next, only, feeds, historyCache)
       store.save(next, id)
       if (!only) lastAttempt = Date.now()
     } finally {

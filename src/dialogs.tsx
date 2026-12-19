@@ -40,7 +40,8 @@ import { locationOf } from '../shared/locations.ts'
 import { filterAccounts } from './networks.ts'
 import { ago, assets, money, quantity, stakingRate } from './format.ts'
 import { AccountIcon } from './portfolio.tsx'
-import { Change, Sparkline, Quote } from './charts.tsx'
+import { AssetPerformance } from './performance.tsx'
+import { Quote } from './charts.tsx'
 
 function KeyIcon({ id }: { id: Provider }) {
   if (id === 'Coinbase' || id === 'Kraken') return <Logo id={id} size={40} />
@@ -466,8 +467,8 @@ function AddExchange({ initial }: { initial?: Exchange }) {
       <p>
         FolioDock will fetch balances with the saved {exchange} API key.{' '}
         {exchange === 'Kraken'
-          ? 'Earn balances appear in Staking. Spot balances stay in Assets.'
-          : 'Review sync status on the account page.'}
+          ? 'Earn balances appear in Staking. Trade history requires read access to closed orders and ledger entries.'
+          : 'View access includes trade history where available.'}
       </p>
       {button('Connect ' + exchange)}
     </form>
@@ -1192,26 +1193,25 @@ function Content({ m }: { m: Modal }) {
       if (!a) return <p>This asset is no longer visible in your portfolio.</p>
       return (
         <div className="options">
-          <div className="identity">
-            <AssetLogo asset={a} size={46} />
-            <div>
-              <h2>
-                <Quote amount={a.price} />
-              </h2>
-              <small>
-                {a.symbol} · USD{a.assetClass !== 'nft' ? ' · 24h change' : ''}
-              </small>
-            </div>
-            <Change n={a.change} pill />
-          </div>
           {a.assetClass === 'nft' ? (
-            a.logo && (
-              <div className="art-preview">
-                <Logo nft id={a.symbol} logo={a.logo} size={70} />
+            <>
+              <div className="identity">
+                <AssetLogo asset={a} size={46} />
+                <div>
+                  <h2>
+                    <Quote amount={a.price} />
+                  </h2>
+                  <small>{a.symbol} · USD</small>
+                </div>
               </div>
-            )
+              {a.logo && (
+                <div className="art-preview">
+                  <Logo nft id={a.symbol} logo={a.logo} size={70} />
+                </div>
+              )}
+            </>
           ) : (
-            <Sparkline values={a.values} positive={(a.change ?? 0) >= 0} />
+            <AssetPerformance asset={a} />
           )}
           <div className="row-between">
             <span>

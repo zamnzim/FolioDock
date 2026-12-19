@@ -1,17 +1,16 @@
-FolioDock 0.6.1 adds **Kraken Earn** to the Staking page, Overview and Kraken account details.
+FolioDock 0.7.0 adds **average entry and trade P&L** for Kraken and Coinbase and recovers missing **Robinhood Chain NFT artwork**.
 
-- Select **Refresh balances** to load Earn positions using your existing Kraken **Query Funds** key.
-- Open a position to see the strategy, total earned in tokens and Kraken’s estimated APR range when available.
-- Spot balances remain in Assets. FolioDock reconciles Earn allocations against Kraken balances to avoid double counting. Check for overlap if you previously entered Earn positions manually.
-- When Kraken’s Earn endpoints fail, marked balances still appear under Staking. Review **API keys → API status** for the affected endpoint.
-
-See [Kraken Earn setup and screenshots](https://github.com/zamnzim/FolioDock/blob/v0.6.1/README.md#kraken-earn).
+- Under **Assets**, choose **Price**, **P&L** or **From entry** and a time range from five minutes to one year. The table keeps percentage changes. Click an asset and expand **Trade breakdown** for average cost by exchange, remaining cost, unrealized gains and realized gains.
+- Select **Trade P&L** on Overview or an exchange page to see how matched positions performed, including buys, sales and reported fees. The balance chart remains available.
+- For Kraken, use **Query Funds**, **Query closed orders & trades** and **Query ledger entries**. For Coinbase, use **View**. Leave trading and withdrawals disabled. Select **Refresh balances** after upgrading.
+- Returns use a moving average on matched spot trades. Missing prices, transfers, rewards and incomplete imports can leave some holdings uncovered. USDC and USDT quotes use an estimated $1 conversion. Review [setup, examples and limitations](https://github.com/zamnzim/FolioDock/blob/v0.7.0/README.md#average-entry-and-trade-pl).
+- Enable **Settings → Show NFT artwork** and open **Assets → NFTs**. If the explorer returns a missing or broken image, FolioDock can read ERC-721 and ERC-1155 metadata on supported EVM networks and retry multiple public IPFS gateways. Artwork stays off by default.
 
 ### Upgrade
 
 Back up your volume before starting the new version. Upgrades from versions before 0.5.0 move existing data into **My portfolio**. Restore that backup if you need to return to an earlier version.
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.6.1`.
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.7.0`.
 
 ### Install on a server
 

@@ -240,11 +240,12 @@ function factor(days: number, index: number) {
   )
 }
 export function demo(at = Date.now()) {
-  const history = []
+  const history: ReturnType<typeof snapshot>[] = []
   const times = [
     ...Array.from({ length: 370 }, (_, i) => 400 - i),
     ...Array.from({ length: 232 }, (_, i) => 30 - i / 8),
-    ...Array.from({ length: 145 }, (_, i) => 1 - i / 144),
+    ...Array.from({ length: 144 }, (_, i) => 1 - i / 144),
+    ...Array.from({ length: 10 }, (_, i) => (9 - i) / 1440),
   ]
   for (const days of times) {
     const point = structuredClone(sumPoint)
@@ -256,24 +257,50 @@ export function demo(at = Date.now()) {
       point.defi[a.id] *= factor(days, i)
       point.staking![a.id] *= factor(days, i)
     }
-    if (days <= 1)
-      for (const [i, [k, v]] of Object.entries(point.prices).entries()) {
-        if (k.startsWith('nft:')) continue
-        const change = market[k.replace(/^(stock|ticker):/, '')][2]
-        const x = 1 - days
-        const w =
-          Math.sin(13 * x + i * 3.3) * 0.17 +
-          Math.sin(26 * x + i * 11) * 0.12 +
-          Math.sin(48 * x + i) * 0.07 +
-          (0.5 - random(days + i * 17)) * 0.26
-        point.prices[k] =
-          (v * (1 + (change / 100) * (curve(x) - 1 + Math.sin(Math.PI * x) * w))) /
-          (1 - ((change / 100) ** 2 / (1 + change / 100)) * days)
+    for (const [i, [k, v]] of Object.entries(point.prices).entries()) {
+      if (k.startsWith('nft:')) continue
+      const change = market[k.replace(/^(stock|ticker):/, '')][2]
+      if (days > 1) {
+        point.prices[k] = v * factor(days, i % accounts.length)
+        continue
       }
+      const x = 1 - days
+      const w =
+        Math.sin(13 * x + i * 3.3) * 0.17 +
+        Math.sin(26 * x + i * 11) * 0.12 +
+        Math.sin(48 * x + i) * 0.07 +
+        (0.5 - random(days + i * 17)) * 0.26
+      point.prices[k] =
+        (v * (1 + (change / 100) * (curve(x) - 1 + Math.sin(Math.PI * x) * w))) /
+        (1 - ((change / 100) ** 2 / (1 + change / 100)) * days)
+    }
     history.push(point)
   }
   return {
-    accounts: accounts.map((a) => ({ ...a, updated: at })),
+    accounts: accounts.map((a) => ({
+      ...a,
+      updated: at,
+      positions: a.positions.map((p, i): Position => {
+        if (!a.exchange || !p.price || ['USDT', 'USDC', 'DOT'].includes(p.symbol)) return p
+        const entry =
+          p.symbol === 'ETH' ? (a.exchange === 'Kraken' ? 3120 : 2875) : p.price * (i % 2 ? 1.084 : 0.741)
+        const q = p.quantity,
+          first = q * 1.25,
+          spent = first * entry,
+          salePrice =
+            history.find((point) => point.at === at - 3.25 * day)?.prices['ticker:' + p.symbol] ?? p.price,
+          realized = q * 0.25 * (salePrice - entry)
+        return {
+          ...p,
+          basis: {
+            marks: [
+              [at - 380 * day, first, spent, 0, spent, entry],
+              [at - 3.25 * day, q, entry * q, realized, spent, salePrice],
+            ],
+          },
+        }
+      }),
+    })),
     history,
     keys: [],
     includeNfts: false,

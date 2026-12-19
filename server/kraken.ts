@@ -12,13 +12,18 @@ export function krakenSign(path: string, body: string, nonce: string, secret: st
 }
 let previous = 0
 
-async function read(key: Key, method: 'Balance' | 'Earn/Allocations' | 'Earn/Strategies') {
+export async function krakenRead(
+  key: Key,
+  method: 'Balance' | 'Earn/Allocations' | 'Earn/Strategies' | 'TradesHistory' | 'Ledgers',
+  params: Record<string, unknown> = {},
+) {
   const path = '/0/private/' + method
   const nonce = String((previous = Math.max(Date.now(), previous + 1)))
   const body =
     method === 'Balance'
       ? 'nonce=' + nonce
       : JSON.stringify({
+          ...params,
           nonce: Number(nonce),
           ...(method === 'Earn/Allocations' ? { hide_zero_allocations: true } : {}),
         })
@@ -56,7 +61,7 @@ const names: Record<string, string> = {
   ZJPY: 'JPY',
   ZAUD: 'AUD',
 }
-function symbolOf(asset: string) {
+export function symbolOf(asset: string) {
   return Object.hasOwn(names, asset) ? names[asset] : asset
 }
 
@@ -188,13 +193,13 @@ function reconcile(balances: Position[], active: Position[], warnings: string[])
 
 export async function kraken(key: Key, warnings: string[] = []) {
   // Read in sequence to keep the signed nonces ordered. Earn is optional.
-  const data = await read(key, 'Balance')
+  const data = await krakenRead(key, 'Balance')
   const balances = Object.entries(data)
     .filter(([, v]) => num(v) !== 0)
     .map(([id, v]) => balance(id, v))
   let active: Position[]
   try {
-    active = allocations((await read(key, 'Earn/Allocations')).items)
+    active = allocations((await krakenRead(key, 'Earn/Allocations')).items)
   } catch {
     report('Kraken Earn allocations', 'Invalid or incomplete allocations')
     warnings.push('Kraken Earn allocations unavailable. Showing balances from Kraken without reward details.')
@@ -202,7 +207,7 @@ export async function kraken(key: Key, warnings: string[] = []) {
   }
   if (!active.length) return balances
   try {
-    applyStrategies(active, (await read(key, 'Earn/Strategies')).items)
+    applyStrategies(active, (await krakenRead(key, 'Earn/Strategies')).items)
   } catch {
     report('Kraken Earn strategies', 'Invalid or incomplete strategies')
     warnings.push('Kraken Earn strategies unavailable. Some product names and rates are missing.')

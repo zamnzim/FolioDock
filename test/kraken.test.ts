@@ -22,6 +22,10 @@ function mock(
     const page = (rows: unknown[] | Response) =>
       rows instanceof Response ? rows : Response.json({ error: [], result: { items: rows } })
     switch (url.pathname) {
+      case '/0/private/TradesHistory':
+        return Response.json({ result: { trades: {} } })
+      case '/0/private/Ledgers':
+        return Response.json({ result: { ledger: {} } })
       case '/0/private/Balance':
         return Response.json({ error: [], result: balances })
       case '/0/private/Earn/Allocations':
@@ -119,7 +123,13 @@ test('Kraken spot, bonded and Auto Earn balances reconcile once across Assets, S
   assert.equal(live.history.at(-1)?.values.k, 960)
   assert.deepEqual(
     calls.filter((c) => c.url.pathname.includes('/private/')).map((c) => c.url.pathname),
-    ['/0/private/Balance', '/0/private/Earn/Allocations', '/0/private/Earn/Strategies'],
+    [
+      '/0/private/Balance',
+      '/0/private/Earn/Allocations',
+      '/0/private/Earn/Strategies',
+      '/0/private/TradesHistory',
+      '/0/private/Ledgers',
+    ],
   )
   let previous = 0
   for (const { url, init } of calls) {

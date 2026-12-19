@@ -1,3 +1,6 @@
+import type { Position } from '../shared/model.ts'
+import { publicEvm } from '../shared/evm.ts'
+import { chainId } from '../shared/locations.ts'
 import { createHash } from 'node:crypto'
 import dns from 'node:dns/promises'
 import https from 'node:https'
@@ -73,6 +76,8 @@ async function read(url: URL, limit: number, signal: AbortSignal) {
         servername: url.hostname,
         headers: {
           host: url.hostname,
+          'user-agent': 'FolioDock/0.7 (+https://github.com/zamnzim/FolioDock)',
+          'accept-encoding': 'identity',
           accept: limit === maxImage ? 'image/png,image/gif,image/jpeg,image/webp' : 'application/json',
         },
         path: url.pathname,
@@ -155,23 +160,127 @@ export function rasterType(bytes: Buffer) {
     }
   }
 }
-async function load(url: URL, metadata: boolean, signal: AbortSignal) {
-  let target = url
-  if (metadata) {
-    const json = JSON.parse((await read(url, 256 * 1024, signal)).toString('utf8'))
-    const image = publicUrl(json?.image)
-    if (!image) return
-    target = image
+// Only derive a route for an item the signed-in portfolio already holds.
+function evmToken(p: Position) {
+  if (
+    p.assetClass !== 'nft' ||
+    p.manual ||
+    !p.contract ||
+    !/^0x[0-9a-f]{40}$/i.test(p.contract) ||
+    !p.tokenId ||
+    !/^\d{1,78}$/.test(p.tokenId)
+  )
+    return
+  const chain = chainId(p.chain)
+  const id = BigInt(p.tokenId).toString(16).padStart(64, '0')
+  if (!chain || !publicEvm[chain]?.length || id.length !== 64) return
+  return { chain, contract: p.contract.toLowerCase(), id }
+}
+export function nftLogo(p: Position) {
+  const token = evmToken(p)
+  return token
+    ? 'nft/' +
+        createHash('sha256').update([token.chain, token.contract, token.id, p.logo].join(':')).digest('hex')
+    : p.logo
+}
+
+function gateways(url: URL) {
+  if (!/^\/ipfs\/(?:Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{30,115})(?:\/|$)/.test(url.pathname)) return [url]
+  const hosts = ['gateway.pinata.cloud', 'ipfs.io', 'dweb.link']
+  if (!hosts.includes(url.hostname)) return [url]
+  return hosts.map((h) => new URL('https://' + h + url.pathname))
+}
+async function viaGateways<T>(
+  url: URL,
+  limit: number,
+  parse: (bytes: Buffer) => T | undefined,
+  signal: AbortSignal,
+) {
+  const urls = gateways(url)
+  for (const target of urls) {
+    signal.throwIfAborted()
+    try {
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(urls.length > 1 ? 11000 : 6500)])
+      const value = parse(await read(target, limit, timeout))
+      if (value) return value
+    } catch (e) {
+      if (target === urls.at(-1)) throw e
+    }
   }
-  const bytes = await read(target, maxImage, signal)
-  const type = rasterType(bytes)
-  if (type) return { bytes, type }
+}
+async function load(url: URL, metadata: boolean, signal: AbortSignal) {
+  const image = metadata
+    ? await viaGateways(
+        url,
+        256 * 1024,
+        (bytes) => {
+          const json = JSON.parse(bytes.toString('utf8'))
+          return publicUrl(json?.image) ?? publicUrl(json?.image_url)
+        },
+        signal,
+      )
+    : url
+  if (!image) return
+  return viaGateways(
+    image,
+    maxImage,
+    (bytes) => {
+      const type = rasterType(bytes)
+      if (type) return { bytes, type }
+    },
+    signal,
+  )
+}
+
+// ERC-721 tokenURI and ERC-1155 uri return an ABI string. Treat it as
+// untrusted metadata. The RPC endpoint comes only from the mainnet catalog.
+async function contractMetadata(token: NonNullable<ReturnType<typeof evmToken>>, signal: AbortSignal) {
+  for (const host of publicEvm[token.chain].slice(0, 2)) {
+    for (const selector of ['c87b56dd', '0e89341c']) {
+      signal.throwIfAborted()
+      try {
+        const res = await fetch('https://' + host, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          redirect: 'error',
+          signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'eth_call',
+            params: [{ to: token.contract, data: '0x' + selector + token.id }, 'latest'],
+          }),
+        })
+        if (!res.ok || !res.body) break
+        const chunks: Uint8Array[] = []
+        let length = 0
+        for await (const chunk of res.body) {
+          length += chunk.length
+          if (length > 8192) throw Error('Metadata URI too large')
+          chunks.push(chunk)
+        }
+        const hex = JSON.parse(Buffer.concat(chunks).toString()).result
+        if (typeof hex !== 'string' || !/^0x[0-9a-f]+$/i.test(hex) || BigInt(hex.slice(0, 66)) !== 32n)
+          continue
+        const size = Number('0x' + hex.slice(66, 130))
+        if (!size || size > 2048 || hex.length < 130 + size * 2) continue
+        const raw = Buffer.from(hex.slice(130, 130 + size * 2), 'hex')
+          .toString('utf8')
+          .replaceAll('{id}', token.id)
+        const url = publicUrl(raw)
+        if (url) return url
+      } catch {
+        break
+      }
+    }
+  }
 }
 
 // The caller separately checks portfolio ownership and the artwork preference.
-export async function nftImage(key: string, raw?: string, metadata = false) {
+export async function nftImage(key: string, raw?: string, metadata = false, owned?: Position) {
   const url = publicUrl(raw)
-  if (!url || artwork(url.href, metadata).logo !== key) return
+  const token = owned && evmToken(owned)
+  if (token && owned ? nftLogo(owned) !== key : !url || artwork(url.href, metadata).logo !== key) return
   const hit = cache.get(key)
   if (hit) return hit
   if (pending.has(key)) return pending.get(key)
@@ -180,9 +289,15 @@ export async function nftImage(key: string, raw?: string, metadata = false) {
     while (active >= 4) await new Promise<void>((resolve) => queue.push(resolve))
     active++
     try {
-      const signal = AbortSignal.timeout(18000)
+      const signal = AbortSignal.timeout(token ? 35000 : 26000)
       const image = await Promise.race([
-        load(url, metadata, signal),
+        (async () => {
+          if (!token) return url && load(url, metadata, signal)
+          const direct = url && (await load(url, metadata, signal).catch(() => undefined))
+          if (direct) return direct
+          const uri = await contractMetadata(token, signal)
+          return uri && (await load(uri, true, signal))
+        })(),
         new Promise<undefined>((resolve) =>
           signal.addEventListener('abort', () => resolve(undefined), { once: true }),
         ),

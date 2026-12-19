@@ -55,13 +55,15 @@ type Chart = {
   indicators?: { quote?: { close?: (number | null)[] }[] }
   events?: { splits?: Record<string, { date: number }> }
 }
-function parse(chart: Chart | undefined, ticker: string, currency: string): Series | null {
+const widths = { '1m': 60000, '5m': 300000, '1h': hour, '1d': day }
+type Width = keyof typeof widths
+function parse(chart: Chart | undefined, ticker: string, currency: string, width: Width): Series | null {
   const meta = chart?.meta
   const pence = currency === 'GBP' && (meta?.currency === 'GBp' || meta?.currency === 'GBX')
   const closes = chart?.indicators?.quote?.[0]?.close
   if (
     meta?.symbol?.toUpperCase() !== ticker ||
-    meta.dataGranularity !== '5m' ||
+    meta.dataGranularity !== width ||
     (!pence && meta.currency !== currency) ||
     (ticker.endsWith('=X')
       ? meta.instrumentType !== 'CURRENCY'
@@ -74,19 +76,23 @@ function parse(chart: Chart | undefined, ticker: string, currency: string): Seri
   const bars: Bar[] = []
   for (const [i, time] of chart.timestamp.entries()) {
     const price = closes[i]
-    // Timestamps mark the start of each five-minute interval.
+    // Timestamps mark the start of the interval.
     if (Number.isSafeInteger(time) && price != null && Number.isFinite(price) && price > 0)
-      bars.push({ at: time * 1000 + 300_000, price: pence ? price / 100 : price })
+      bars.push({ at: time * 1000 + widths[width], price: pence ? price / 100 : price })
   }
   const splits = Object.values(chart.events?.splits ?? {}).map((s) => s.date * 1000)
   return bars.length ? { bars, splits } : null
 }
 
-function series(cache: MarketCache, ticker: string, currency: string) {
+function series(cache: MarketCache, ticker: string, currency: string, width: Width = '5m', span = '5d') {
   const url =
     'https://query1.finance.yahoo.com/v8/finance/chart/' +
     encodeURIComponent(ticker) +
-    '?range=5d&interval=5m&includePrePost=true&events=splits'
+    '?range=' +
+    span +
+    '&interval=' +
+    width +
+    '&includePrePost=true&events=splits'
   return cachedFeed(
     cache,
     url,
@@ -100,7 +106,7 @@ function series(cache: MarketCache, ticker: string, currency: string) {
           },
           signal: AbortSignal.timeout(3500),
         })
-        const result = parse(data.chart?.result?.[0], ticker, currency)
+        const result = parse(data.chart?.result?.[0], ticker, currency, width)
         if (!result) report('Yahoo Finance', 'Missing or incompatible stock history.')
         return result
       } catch (e) {
@@ -109,11 +115,41 @@ function series(cache: MarketCache, ticker: string, currency: string) {
         return null
       }
     },
-    6 * hour,
+    width === '1m' ? 60_000 : width === '1h' ? hour : 6 * hour,
     300_000,
   )
 }
 
+export async function stockSeries(
+  p: Position,
+  cache: MarketCache,
+  length: number,
+  now: number,
+): Promise<[number, number][]> {
+  const robinhood = p.priceSource === robinhoodPriceSource
+  const mint = stockMint(p)
+  const pair =
+    robinhood && p.stockMultiplier && /^[A-Z0-9.]{1,15}$/.test(p.symbol)
+      ? [p.symbol.replaceAll('.', '-'), 'USD']
+      : mint
+        ? listing(mint)
+        : undefined
+  if (!pair || p.manual || ![stockPriceSource, robinhoodPriceSource].includes(p.priceSource ?? '')) return []
+  const [ticker, currency] = pair
+  const width: Width = length <= hour ? '1m' : length <= day ? '5m' : length <= day * 30 ? '1h' : '1d'
+  const span = width === '1m' || width === '5m' ? '5d' : width === '1h' ? '3mo' : '2y'
+  const chart = await series(cache, ticker, currency, width, span)
+  if (!chart) return []
+  const fx = currency === 'USD' ? null : await series(cache, currency + 'USD=X', 'USD', width, span)
+  const split = Math.max(0, ...chart.splits)
+  const out: [number, number][] = []
+  for (const bar of chart.bars) {
+    if (bar.at <= split || bar.at > now || bar.at < now - length - 4 * day) continue
+    const rate = currency === 'USD' ? 1 : previousBar(fx, bar.at, now)?.price
+    if (rate) out.push([bar.at, bar.price * rate * (robinhood ? p.stockMultiplier! : 1)])
+  }
+  return out.slice(-720)
+}
 function previousBar(series: Series | null, cutoff: number, now: number) {
   if (!series) return
   let last: Bar | undefined

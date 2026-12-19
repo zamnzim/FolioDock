@@ -27,7 +27,7 @@ import '@fontsource-variable/geist'
 import './style.css'
 import { Dashboard, Accounts, Holdings } from './portfolio.tsx'
 import { Dialog, KeysPage, LockScreen, PortfolioAvatar } from './dialogs.tsx'
-import { type Data, type Modal, UI, request } from './context.ts'
+import { type Data, type Modal, type Comparison, UI, request } from './context.ts'
 import { useQuotes } from './realtime.ts'
 import { ago } from './format.ts'
 
@@ -80,6 +80,7 @@ function Tide() {
 const empty: Data = { accounts: [], history: [], keys: [], interval: 0, busy: false }
 function App() {
   const [route, setRoute] = useState(path)
+  const [comparison, setComparison] = useState<Comparison>({ mode: 'price', range: '24h' })
   const [networkFilter, setNetworkFilter] = useState('')
   const [live, setLive] = useState<Data | null>(null)
   const [livePrices, setLivePrices] = useState(false)
@@ -155,6 +156,18 @@ function App() {
       setToast('')
     }
   }, [])
+  function compare(value: Comparison) {
+    setComparison(value)
+    // Selecting a short range asks for one fresh mark. Continuous updates stay opt-in.
+    if (
+      live &&
+      !livePrices &&
+      !data.busy &&
+      (value.range === '5m' || value.range === '1h') &&
+      value.range !== comparison.range
+    )
+      void load(true)
+  }
   const load = useCallback(
     async (quotes = false) => {
       if (saving.current) return
@@ -302,7 +315,21 @@ function App() {
   const scope = options.some((o) => o.id === networkFilter) ? networkFilter : ''
   const picker =
     options.length > 0 ? <NetworkSelect options={options} selected={scope} choose={setNetworkFilter} /> : null
-  const ui = { data, scope, livePrices, demo, hidden, route, toggle, go, open, save, notify }
+  const ui = {
+    data,
+    comparison,
+    compare,
+    scope,
+    livePrices,
+    demo,
+    hidden,
+    route,
+    toggle,
+    go,
+    open,
+    save,
+    notify,
+  }
   if (!live && !demoData)
     return (
       <UI.Provider value={ui}>

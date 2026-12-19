@@ -154,3 +154,98 @@ test('Only authenticated owners can load opt-in artwork. Both requests are pinne
   await enable(false)
   assert.equal((await get()).statusCode, 404)
 })
+test('Saved Robinhood ERC-721 and ERC-1155 items resolve opt-in metadata through a second gateway without exposing the owner', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'fd-rh-art-'))
+  const password = randomUUID()
+  const state = openStore(dir, password)
+  const contract = '0x' + 'a'.repeat(40)
+  const cid = 'Qm' + 'B'.repeat(44)
+  const nft = {
+    id: 'example',
+    name: 'Example',
+    symbol: 'NFT',
+    assetClass: 'nft' as const,
+    contract,
+    chain: 'Robinhood Chain',
+    tokenId: '7',
+    quantity: 1,
+    price: null,
+  }
+  state.save({
+    ...state.read(),
+    interval: 0,
+    accounts: [
+      {
+        id: 'one',
+        name: 'My wallet',
+        address: '0x' + '1'.repeat(40),
+        network: 'evm',
+        warnings: [],
+        positions: [
+          nft,
+          { ...nft, tokenId: '8', id: 'multi', ...artwork('https://missing.example.org/file.png') },
+        ],
+      },
+    ],
+  })
+  const app = await makeApp(dir, password)
+  t.after(() => app.close())
+  const rpc: string[] = [],
+    hosts: string[] = []
+  const word = (n: number) => n.toString(16).padStart(64, '0')
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    assert.equal(url, 'https://rpc.mainnet.chain.robinhood.com')
+    assert.equal(init.redirect, 'error')
+    assert.equal(body.method, 'eth_call')
+    assert.equal(body.params[0].to, contract)
+    assert.ok(!String(init.body).includes('0x' + '1'.repeat(40)))
+    const arg = String(body.params[0].data)
+    rpc.push(arg)
+    if (arg === '0xc87b56dd' + word(8)) return Response.json({ error: { message: 'reverted' } })
+    const uri = Buffer.from('ipfs://' + cid + '/' + (arg.endsWith(word(7)) ? '7' : '{id}'))
+    return Response.json({ result: '0x' + word(32) + word(uri.length) + uri.toString('hex') })
+  })
+  t.mock.method(dns, 'lookup', async () => [destination])
+  t.mock.method(https, 'get', (options: https.RequestOptions, callback: (r: Readable) => void) => {
+    const host = String((options.headers as Record<string, string>).host)
+    const path = String(options.path)
+    hosts.push(host + path)
+    const bytes = path.endsWith('.gif')
+      ? gif
+      : Buffer.from(JSON.stringify({ image: 'ipfs://' + cid + '/preview.gif' }))
+    const res = Object.assign(Readable.from([bytes]), {
+      statusCode: host === 'ipfs.io' ? 200 : 429,
+      headers: {},
+    })
+    callback(res)
+    return new EventEmitter()
+  })
+  const login = await app.inject({
+    url: '/api/login',
+    method: 'POST',
+    headers: { 'x-foliodock': '1' },
+    payload: { password },
+  })
+  const headers = { 'x-foliodock': '1', cookie: 'fd=' + login.cookies[0].value }
+  assert.equal(login.json().accounts[0].positions[0].logo, undefined)
+  const enable = (showNftArtwork: boolean) =>
+    app.inject({ url: '/api/settings', method: 'POST', headers, payload: { interval: 0, showNftArtwork } })
+  const view = await enable(true)
+  assert.ok(!view.body.includes('missing.example'))
+  const [a, b] = view.json().accounts[0].positions
+  assert.notEqual(a.logo, b.logo)
+  assert.equal(rpc.length, 0)
+  for (const p of [a, b]) {
+    const response = await app.inject({ url: '/api/icons/' + p.logo, headers })
+    assert.equal(response.statusCode, 200)
+    assert.equal(response.headers['content-type'], 'image/gif')
+    assert.deepEqual(response.rawPayload, gif)
+  }
+  assert.deepEqual(rpc, ['0xc87b56dd' + word(7), '0xc87b56dd' + word(8), '0x0e89341c' + word(8)])
+  assert.ok(hosts.includes('ipfs.io/ipfs/' + cid + '/' + word(8)))
+  assert.ok(hosts.includes('gateway.pinata.cloud/ipfs/' + cid + '/7'))
+  await enable(false)
+  assert.equal((await app.inject({ url: '/api/icons/' + a.logo, headers })).statusCode, 404)
+  assert.equal(rpc.length, 3)
+})

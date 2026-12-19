@@ -1,3 +1,6 @@
+import { windows } from '../shared/performance.ts'
+import { priceSeries } from './price-series.ts'
+import { nftLogo, nftImage } from './artwork.ts'
 import type { MarketCache } from './markets.ts'
 import { extraRpc } from '../shared/evm.ts'
 import { portfolio } from './portfolio.ts'
@@ -192,10 +195,15 @@ export async function makeApp(dir: string, password?: string) {
       api.get<{ Params: { source: string; id: string } }>('/icons/:source/:id', async (req, reply) => {
         const key = req.params.source + '/' + req.params.id
         const state = current(req).read()
-        const owned = state.accounts.flatMap((a) => a.positions).find((p) => p.logo === key)
+        const isNft = req.params.source === 'nft'
+        const owned = state.accounts
+          .flatMap((a) => a.positions)
+          .find((p) => (isNft ? p.assetClass === 'nft' && nftLogo(p) === key : p.logo === key))
         if (!owned || (req.params.source === 'nft' && (!state.showNftArtwork || owned.assetClass !== 'nft')))
           return reply.code(404).send()
-        const image = await tokenImage(key, owned.artUrl, owned.artMetadata).catch(() => null)
+        const image = await (
+          isNft ? nftImage(key, owned.artUrl, owned.artMetadata, owned) : tokenImage(key)
+        ).catch(() => null)
         if (!image) return reply.code(404).send()
         return reply
           .header(
@@ -254,6 +262,12 @@ export async function makeApp(dir: string, password?: string) {
         })
         response.once('close', unsubscribe)
       })
+      api.post('/history', { config: { rateLimit: { max: 45, timeWindow: 60000 } } }, async (req) => {
+        const { range, keys } = z
+          .object({ range: z.enum(windows), keys: z.array(z.string().min(1).max(240)).max(36) })
+          .parse(req.body)
+        return priceSeries(current(req).view().accounts, keys, range, feeds)
+      })
       api.post('/prices', { config: { rateLimit: { max: 60, timeWindow: 60000 } } }, async (req) =>
         current(req).quotes(),
       )
@@ -299,6 +313,14 @@ export async function makeApp(dir: string, password?: string) {
         edit((s) => {
           if (s.health) delete s.health[provider]
           s.keys[provider] = { key: k, secret }
+          for (const account of s.accounts)
+            if (account.exchange === provider) {
+              delete account.closed
+              for (const p of account.positions) {
+                delete p.basis
+                delete p.basisIssue
+              }
+            }
         })
         const accounts = read().accounts
         const isExchange = provider === 'Kraken' || provider === 'Coinbase'

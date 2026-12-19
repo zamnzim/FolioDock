@@ -50,6 +50,8 @@ export function source(url: string) {
   if (hostname === 'api.robinhood.com')
     return pathname.endsWith('/assets') ? 'Robinhood stock registry' : 'Robinhood stock prices'
   if (hostname === 'api.kraken.com') {
+    if (pathname === '/0/private/TradesHistory') return 'Kraken trades'
+    if (pathname === '/0/private/Ledgers') return 'Kraken ledger'
     if (pathname === '/0/private/Earn/Allocations') return 'Kraken Earn allocations'
     if (pathname === '/0/private/Earn/Strategies') return 'Kraken Earn strategies'
     return pathname.includes('/private/') ? 'Kraken' : 'Kraken prices'
@@ -58,6 +60,8 @@ export function source(url: string) {
   if (hostname === 'coins.llama.fi' && pathname.startsWith('/prices/historical/'))
     return 'DefiLlama price history'
   if (hostname === 'api.exchange.coinbase.com' && pathname === '/products') return 'Coinbase Exchange markets'
+  if (hostname === 'api.coinbase.com' && pathname.endsWith('/historical/fills')) return 'Coinbase fills'
+  if (hostname === 'api.coinbase.com' && pathname.endsWith('/transactions')) return 'Coinbase transactions'
   if (hostname === 'api.coinbase.com')
     return pathname.includes('/brokerage/accounts') ? 'Coinbase' : 'Coinbase prices'
   return hosts[hostname] ?? hostname
@@ -107,6 +111,10 @@ export function responseProblem(name: string, data: any): string | undefined {
     return 'Incomplete response'
   if (
     (name === 'Coinbase' && !Array.isArray(data.accounts)) ||
+    (name === 'Coinbase fills' && !Array.isArray(data.fills)) ||
+    (name === 'Coinbase transactions' && !Array.isArray(data.data)) ||
+    (name === 'Kraken trades' && !data.result?.trades) ||
+    (name === 'Kraken ledger' && !data.result?.ledger) ||
     (name === 'Kraken' && !data.result) ||
     (name.startsWith('Kraken Earn ') && !Array.isArray(data.result?.items)) ||
     (name === 'Helius' && data.result == null) ||

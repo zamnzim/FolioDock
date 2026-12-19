@@ -1,3 +1,4 @@
+import { ComparisonBar, compareAssets, useSeries } from './performance.tsx'
 import { useState } from 'react'
 import {
   Coins,
@@ -111,7 +112,8 @@ function Movers({ accounts }: { accounts: Account[] }) {
 }
 
 export function Holdings({ accounts, short = false }: { accounts: Account[]; short?: boolean }) {
-  const { data, route, go, open, hidden, demo } = useUI()
+  const { data, route, go, open, hidden, demo, comparison } = useUI()
+  const { mode, range } = comparison
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'price' | 'change' | 'value' | 'name' | 'movers'>(
     route.includes('?movers') ? 'movers' : 'value',
@@ -125,18 +127,27 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
     ['nft', 'NFTs', Images],
   ] as const
   const split = !short && !route.includes('?movers')
-  const rows = all
+  const matches = all
     .filter((a) => (split ? a.assetClass === tab : a.assetClass !== 'nft'))
     .filter((a) => (a.name + ' ' + a.symbol).toLowerCase().includes(query.trim().toLowerCase()))
-  rows.sort(
-    (a, b) =>
-      (desc ? 1 : -1) *
-      (sort === 'name'
-        ? b.name.localeCompare(a.name)
-        : sort === 'movers'
-          ? Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0)
-          : (b[sort] ?? -Infinity) - (a[sort] ?? -Infinity)),
+  const { series, loading } = useSeries(
+    matches
+      .flatMap((a) => a.entries.map((e) => e.p))
+      .filter((p) => mode === 'price' || p.basis)
+      .filter((p) => range !== '24h' || (mode === 'pnl' && p.change == null)),
+    range,
+    !split || tab !== 'nft',
   )
+  const rows = compareAssets(matches, data.history, series, comparison)
+  rows.sort((a, b) => {
+    const dir = desc ? 1 : -1
+    if (sort === 'name') return dir * b.name.localeCompare(a.name)
+    const key = sort === 'movers' ? 'change' : sort
+    const left = a[key],
+      right = b[key]
+    if (left == null || right == null) return Number(left == null) - Number(right == null)
+    return dir * (sort === 'movers' ? Math.abs(right) - Math.abs(left) : right - left)
+  })
   function head(id: 'price' | 'change' | 'value' | 'name', txt: string) {
     const active = sort === id || (sort === 'movers' && id === 'change')
     return (
@@ -222,6 +233,21 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
           )}
         </>
       )}
+      {(!split || tab !== 'nft') && (
+        <>
+          <ComparisonBar compact={short} loading={loading} />
+          {mode !== 'price' && !short && (
+            <div className="comparison-note">
+              {mode === 'entry'
+                ? 'Unrealized return vs. average entry. The interval changes the chart.'
+                : 'Return on opening value plus purchases, including sales and fees.'}{' '}
+              {loading
+                ? 'Loading prices…'
+                : '* Partial coverage. A dash means the trade history or price is incomplete.'}
+            </div>
+          )}
+        </>
+      )}
       {split && tab === 'nft' && rows.length ? (
         <div className="nft-grid">
           {rows.map((a) => (
@@ -252,8 +278,13 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
               <tr>
                 <th>{head('name', 'Asset')}</th>
                 <th>{head('price', 'Price')}</th>
-                <th>{head('change', '24h %')}</th>
-                {!short && <th>Last 24h</th>}
+                <th>
+                  {head(
+                    'change',
+                    mode === 'price' ? range + ' %' : mode === 'entry' ? 'Entry %' : range + ' P&L %',
+                  )}
+                </th>
+                {!short && <th>{mode === 'price' ? 'Last ' + range : range + ' trend'}</th>}
                 <th>Balance</th>
                 <th>{head('value', 'Value')}</th>
               </tr>
@@ -274,11 +305,22 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
                     <Quote amount={a.price} />
                   </td>
                   <td>
-                    <Change n={a.change} />
+                    {hidden && mode !== 'price' ? (
+                      '••••'
+                    ) : (
+                      <>
+                        <Change n={a.change} />
+                        {a.partialChange && a.change != null && mode !== 'price' && (
+                          <sup title="Only holdings with matched trades and prices">*</sup>
+                        )}
+                      </>
+                    )}
                   </td>
                   {!short && (
                     <td>
-                      <Sparkline positive={(a.change ?? 0) >= 0} values={a.values} />
+                      {(!hidden || mode === 'price') && (
+                        <Sparkline positive={(a.change ?? 0) >= 0} values={a.values} />
+                      )}
                     </td>
                   )}
                   <td>{hidden ? '••••' : quantity(a.quantity)}</td>

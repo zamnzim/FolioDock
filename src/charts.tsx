@@ -1,3 +1,4 @@
+import { TradeChart } from './performance.tsx'
 import { locationOf } from '../shared/locations.ts'
 import { useEffect, useRef, useId, useState, type CSSProperties } from 'react'
 import {
@@ -152,7 +153,17 @@ function ticks(low: number, high: number) {
     list: Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => max - i * step),
   }
 }
-function Chart({ points, hidden, live }: { points: Point[]; hidden: boolean; live: boolean }) {
+export function Chart({
+  points,
+  hidden,
+  live,
+  label = 'Balance over time',
+}: {
+  points: Point[]
+  hidden: boolean
+  live: boolean
+  label?: string
+}) {
   const id = useId(),
     [hover, setHover] = useState<number>()
   if (points.length < 2)
@@ -198,7 +209,7 @@ function Chart({ points, hidden, live }: { points: Point[]; hidden: boolean; liv
         className="plot"
         tabIndex={0}
         role="slider"
-        aria-label="Balance over time"
+        aria-label={label}
         aria-valuenow={idx}
         aria-valuemin={0}
         aria-valuemax={points.length - 1}
@@ -303,6 +314,9 @@ export function Balance({
   section?: Section
 }) {
   const { livePrices, data, route, scope } = useUI()
+  const [tradeChart, setTradeChart] = useState(false)
+  const canChart =
+    !section && accounts.some((a) => a.exchange && (a.closed?.length || a.positions.some((p) => p.basis)))
   const [period, setPeriod] = useState(livePrices ? -1 : 2)
   const [samples, setSamples] = useState<Point[]>([])
   const liveChart = livePrices && period === -1
@@ -343,6 +357,8 @@ export function Balance({
           ),
         })
     }
+  if (tradeChart && canChart)
+    return <TradeChart accounts={accounts} history={history} exit={() => setTradeChart(false)} />
   const [dollars, cents] = money(amount).split('.')
   const rangeLabel = liveChart
     ? 'Live change'
@@ -408,12 +424,17 @@ export function Balance({
           <span>—</span>
         )}
         <span className="pnl" tabIndex={0}>
-          24h P&amp;L <Info size={13} />
+          {canChart ? '24h market' : '24h P&L'} <Info size={13} />
           <span className="tip">
             Estimated price change on today’s quantities for {covered} of {ps.length} holdings. Excludes cash
             flows, fees and realized gains.
           </span>
         </span>
+        {canChart && (
+          <button className="open-trades" onClick={() => setTradeChart(true)}>
+            Trade P&L
+          </button>
+        )}
       </div>
       {liveChart && points.length < 2 ? (
         <div className="empty chart-empty">

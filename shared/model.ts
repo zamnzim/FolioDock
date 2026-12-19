@@ -152,7 +152,19 @@ export type PoolToken = {
 }
 
 export type AssetClass = 'token' | 'stock' | 'nft'
+// Trade history is stored as account-local running balances. No order IDs or exchange payloads.
+export type TradeMark = [
+  at: number,
+  quantity: number,
+  cost: number,
+  realized: number,
+  purchases: number,
+  price: number,
+]
+export type Basis = { marks: TradeMark[]; estimated?: boolean; shared?: boolean }
 export type Position = {
+  basis?: Basis
+  basisIssue?: 'history' | 'balance' | 'unsupported'
   assetClass?: AssetClass
   tokenId?: string
   tokenDecimals?: number
@@ -218,6 +230,7 @@ export type Account = {
   attempted?: number
   manualOnly?: boolean
   hiddenManual?: Position[]
+  closed?: { symbol: string; basis: Basis }[]
 }
 export type Snapshot = {
   at: number
