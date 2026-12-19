@@ -1,4 +1,5 @@
 import {
+  priceKey,
   positionKind,
   assetKey,
   day,
@@ -62,8 +63,12 @@ export function assets(accounts: Account[], history: Snapshot[]) {
   return [...groups]
     .map(([id, entries]) => {
       const ps = entries.map((e) => e.p)
-      const p = ps.find((x) => x.change != null) ?? ps[0]
-      const values = recent.map((s) => s.prices[id]).filter(Number.isFinite)
+      const p = ps.find((x) => x.change != null) ?? ps.find((x) => x.price != null) ?? ps[0]
+      const key = priceKey(p)
+      const values =
+        p.assetClass === 'stock' && !p.manual && p.price == null
+          ? []
+          : recent.map((s) => s.prices[key]).filter(Number.isFinite)
       return {
         id,
         entries,

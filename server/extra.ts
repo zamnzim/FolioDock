@@ -2,41 +2,14 @@ import { network, networks, publicEvm, type Account, type Position } from '../sh
 import { type Key, type Keys, request, coin, num, rpc, firstAvailable, ProviderError } from './providers.ts'
 import { checked, report } from './health.ts'
 import { nftPositions } from './nfts.ts'
-import { stockLogo, stockSymbols, stocks } from './tokens.ts'
-import evmStocks from './xstocks-evm.json' with { type: 'json' }
+import { stockLogo, stockSymbols } from './tokens.ts'
+import { chainId, stockSymbol } from './xstocks.ts'
 import emoney from './monerium.json' with { type: 'json' }
 
-const aliases: Record<string, number> = {
-  eth: 1,
-  arb: 42161,
-  op: 10,
-  bsc: 56,
-  matic: 137,
-  avax: 43114,
-  xdai: 100,
-  'binance-smart-chain': 56,
-  arbitrum: 42161,
-  optimism: 10,
-  avalanche: 43114,
-  gnosis: 100,
-  polygon: 137,
-}
-export function chainId(name: string) {
-  const label = name.toLowerCase()
-  return aliases[label] ?? networks.find((n) => n.name.toLowerCase() === label || n.id === label)?.chain
-}
-const equities = new Map<string, [string, number[]]>(
-  Object.entries(evmStocks) as [string, [string, number[]]][],
-)
+export { chainId }
 export function classify(p: Position) {
   if (p.manual || p.protocol || p.assetClass) return
-  let symbol: string | undefined
-  if (p.chain === 'Solana' && p.contract) symbol = stocks.get(p.contract)?.[0]
-  else if (p.chain === 'Kraken' && (stockSymbols.has(p.symbol) || p.id.endsWith('.T'))) symbol = p.symbol
-  else if (p.contract) {
-    const issue = equities.get(p.contract.toLowerCase())
-    if (issue && issue[1].includes(chainId(p.chain)!)) symbol = issue[0]
-  }
+  const symbol = stockSymbol(p) ?? (p.chain === 'Kraken' && p.id.endsWith('.T') ? p.symbol : undefined)
   if (symbol) {
     p.assetClass = 'stock'
     p.symbol = symbol

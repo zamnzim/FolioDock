@@ -1,14 +1,12 @@
-FolioDock 0.4.0 adds live prices, optional NFT artwork and more reliable EVM balance checks.
+FolioDock 0.4.1 fixes inflated xStock values caused by low-liquidity swaps.
 
-- Keep **Minimum asset value (USD)** at `0.10` or any other cutoff. **Assets → NFTs** shows all discovered collectibles, including unpriced badges. A separate setting controls whether NFT values count toward totals.
-- Turn on **Settings → Show NFT artwork** and refresh your wallet once. The server fetches supported images through a restricted HTTPS proxy. Artwork hosts can see your server’s IP and the requested file. Artwork is off by default.
-- Turn on **Live prices** in the header to recalculate your portfolio every 15 seconds while the tab is visible. Coinbase and Kraken quotes are batched. Other price providers fill gaps at a slower cadence. Use a balance refresh for transactions and new positions.
-- Ethereum uses a second Blockscout endpoint for token and NFT data. Base and Polygon use public RPCs for common tokens and previously detected holdings. New NFT discovery there requires OpenSea, Zerion or Blockscout PRO.
-- If the Blockscout gateway returns HTTP 402, check the PRO key and credits under **API keys**, then select **Test saved keys**. Automatic requests to that gateway pause for 15 minutes.
+- Solana, EVM and Kraken xStocks now use Jupiter’s underlying stock or ETF reference for regular refreshes and Live prices. Open **Assets → Stocks** and select a holding to see the source.
+- If the reference is unavailable, FolioDock keeps a previously verified reference when possible. Otherwise the holding stays unpriced. Manually entered prices are unchanged.
+- After upgrading, click **Refresh balances** once. Old swap prices no longer feed current valuations, 24-hour P&L or Biggest movers. Daily changes may take a day to appear while reference history builds. Older portfolio totals are preserved.
 
 ### Upgrade
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.4.0`.
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.4.1`.
 
 ### Install on a server
 

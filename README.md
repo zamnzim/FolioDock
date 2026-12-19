@@ -17,7 +17,7 @@ A self-hosted, read-only dashboard for your crypto and DeFi portfolio. Track tok
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.4.0`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.4.1`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
 | Network | Outbound HTTPS is needed for live balances and prices. You can explore the demo without API keys. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.4.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.4.0) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.4.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.4.0-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.4.1 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.4.1) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.4.1-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.4.1-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.4.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.4.1-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.4.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.4.1` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.4.0
+  ghcr.io/zamnzim/foliodock:0.4.1
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -198,13 +198,21 @@ After unlocking your portfolio, turn on **Live prices** in the header to update 
 
 ![The Live prices switch in the portfolio header](docs/screenshots/live-prices.png)
 
-- Live mode checks public exchange quotes every 15 seconds while the tab is visible. Open tabs share the same feeds. Other pricing services are checked for missing quotes at most once every two minutes in Live mode.
+- Live mode checks public exchange quotes and Jupiter xStock references every 15 seconds while the tab is visible. Open tabs share the same feeds. Other pricing services are checked for missing quotes at most once every two minutes in Live mode.
 - Live mode uses the latest saved quantities and keeps manual prices unchanged. Use **Refresh balances** or **Settings → Automatic refresh** for wallet activity, staking rewards, NFT floors, pool balances and exchange deposits or withdrawals.
-- To reduce rate limits, FolioDock batches [Coinbase USD products](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/public/list-public-products) and [Kraken tickers](https://docs.kraken.com/api/docs/rest-api/get-ticker-information/). Kraken holdings prefer Kraken. Other supported assets prefer Coinbase. On-chain tokens are matched by their mint or network and contract address.
+- To reduce rate limits, FolioDock batches [Coinbase USD products](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/public/list-public-products) and [Kraken tickers](https://docs.kraken.com/api/docs/rest-api/get-ticker-information/). For crypto, Kraken holdings prefer Kraken and other supported assets prefer Coinbase. On-chain tokens are matched by their mint or network and contract address.
 
 No key is required for public prices. Open an asset to check the quote source when available. If you run into rate limits, go to **API keys** and add a [Jupiter key](https://portal.jup.ag/) for Solana tokens or a [CoinGecko Demo key](https://www.coingecko.com/en/developers/dashboard) for broader coverage. [NearBlocks](https://nearblocks.io/apis) is optional for NEAR staking. Exchange balances still require read-only exchange credentials.
 
-Solana tokens are identified by mint. FolioDock checks the [Solana mint catalog](server/xstocks.json) and [chain-specific EVM contract list](server/xstocks-evm.json) to identify xStocks. FolioDock uses [share multipliers](https://docs.xstocks.fi/developers) for raw xStock balances. Midnight on Kraken appears as **NIGHT**. An unavailable price appears as a dash and the holding is excluded from totals until a quote is available. Previously saved prices are marked as stale in sync details.
+Midnight on Kraken appears as **NIGHT**. An unavailable price appears as a dash and the holding is excluded from totals until a quote is available. Previously saved prices are marked as stale in sync details.
+
+### xStock reference prices
+
+FolioDock values recognized xStocks in Solana wallets, EVM wallets and Kraken accounts using the underlying stock or ETF reference from [Jupiter Price API v3](https://developers.jup.ag/docs/price) (`stockData.price`). A small trade in a thinly traded pool can push the last swap price far from that reference. The reference estimates portfolio value. Actual sale prices may differ.
+
+- Open **Assets → Stocks** and select a holding to see **Price from Jupiter stock reference**. FolioDock matches the [Solana mint](server/xstocks.json), [EVM deployment](server/xstocks-evm.json) or Kraken symbol and applies [share multipliers](https://docs.xstocks.fi/developers) to raw Solana balances once.
+- If a reference is unavailable, FolioDock can reuse a previous reference and label it as such. Without a verified price the holding stays unpriced. Manual prices remain unchanged.
+- After upgrading, select **Refresh balances** once. The 24-hour change and movers use comparable reference prices recorded locally, so they may take a day to appear. Older portfolio snapshots keep their original totals.
 
 ### API status and fallbacks
 
@@ -343,7 +351,7 @@ The network picker includes 167 entries derived from Ledger's currency catalog a
 | Other networks | Blockchair, Blockbook and BlockCypher for supported UTXO chains. Public APIs for XRP, TRON, Stellar, Algorand, Sui, Aptos, Tezos, TON, Kaspa, VeChain, Hedera, MultiversX, Stacks, Waves, Filecoin and Flow. See [explorers and RPCs](server/explorers.ts). |
 | Coinbase | One [Advanced Trade account connection](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts). Use a Coinbase App ECDSA / ES256 key name and matching API private key in PEM format with View permission only. Includes available and held amounts. |
 | Kraken | One [Kraken Spot API connection](https://docs.kraken.com/exchange/guides/rest/authentication) with Query Funds permission only. Includes Earn balances returned by the Balance endpoint. |
-| Prices | Coinbase and Kraken first, then available provider quotes, [Jupiter](https://developers.jup.ag/docs/portal/setup), xStocks, optional DefiLlama Pro or CryptoCompare, [CoinGecko](https://docs.coingecko.com/reference/endpoint-overview), [DefiLlama](https://api-docs.defillama.com/) and [DEX Screener](https://docs.dexscreener.com/api/reference). Fallbacks depend on network, token identity and market coverage. See [pricing logic](server/markets.ts). |
+| Prices | [Jupiter references for xStocks](#xstock-reference-prices). Crypto prices use Coinbase and Kraken first, then available provider quotes, [Jupiter](https://developers.jup.ag/docs/portal/setup), optional DefiLlama Pro or CryptoCompare, [CoinGecko](https://docs.coingecko.com/reference/endpoint-overview), [DefiLlama](https://api-docs.defillama.com/) and [DEX Screener](https://docs.dexscreener.com/api/reference). Fallbacks depend on network, token identity and market coverage. See [pricing logic](server/markets.ts). |
 
 Public explorers can rate-limit or block requests. Check the account’s sync warnings for incomplete or stale balances. For unsupported assets use **Manual tracking only**, or open an account and select **+ Position**. Enter a quantity and unit price in USD. Use a negative quantity for a liability. For a net USD position, use quantity 1 and the current net value as the unit price, or quantity −1 for net debt. Manual values stay fixed until edited. Check for overlap with receipt tokens or new provider coverage.
 

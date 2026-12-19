@@ -39,7 +39,9 @@ test('Solana matches exact mints, scales Helius xStocks once and scopes each pro
     if (u.pathname === '/price/v3')
       return {
         [apple]: {
-          usdPrice: 240,
+          usdPrice: 4000,
+          priceChange24h: 1700,
+          stockData: { id: 'xstocks', price: 240 },
           scaledUiConfig: {
             multiplier: 1,
             newMultiplier: 1.25,
@@ -69,8 +71,9 @@ test('Solana matches exact mints, scales Helius xStocks once and scopes each pro
   const [, stock, venice, spoof] = ps
   assert.deepEqual(
     [stock.symbol, stock.quantity, stock.price, stock.priceSource],
-    ['AAPLx', 2.5, 240, 'Jupiter'],
+    ['AAPLx', 2.5, 240, 'Jupiter stock reference'],
   )
+  assert.equal(stock.change, undefined)
   assert.equal(stock.rawQuantity, undefined)
   assert.deepEqual([venice.symbol, venice.name, venice.price], ['VVV', 'Venice Token', 100])
   assert.equal(venice.priceSource, 'Coinbase')
@@ -91,13 +94,14 @@ test('Solana matches exact mints, scales Helius xStocks once and scopes each pro
     }
   }
 })
-test('Public spot and tokenized Kraken tickers cover Midnight, Earn and xStocks without forwarding account keys', async (t) => {
+test('Kraken spot covers Midnight and Earn while Kraken xStocks use Jupiter references without forwarding account keys', async (t) => {
   const calls = mock(t, (u) => {
     if (u.pathname.endsWith('/Balance')) return { result: { MIDNIGHT: '10', 'AAPLx.T': 2, 'ETH.S': '0.1' } }
+    if (u.pathname === '/price/v3') return { [apple]: { usdPrice: 2000, stockData: { price: 210 } } }
     if (u.pathname.endsWith('Ticker'))
       return {
         result: u.searchParams.has('asset_class')
-          ? { AAPLxUSD: { c: ['210'] } }
+          ? { AAPLxUSD: { c: ['999'] } }
           : { NIGHTUSD: { c: ['0.05'] }, XETHZUSD: { c: ['3000'] } },
       }
     if (u.pathname.endsWith('/products'))
@@ -116,13 +120,15 @@ test('Public spot and tokenized Kraken tickers cover Midnight, Earn and xStocks 
   )
   assert.equal(positionKind(ps[2]), 'staking')
   assert.equal(sum(ps), 720.5)
+  assert.equal(ps[1].priceSource, 'Jupiter stock reference')
+  assert.ok(!calls.some((c) => c.url.searchParams.has('asset_class')))
   assert.equal(calls.filter((c) => c.headers.has('API-Key')).length, 1)
   assert.equal(calls.filter((c) => c.headers.has('API-Sign')).length, 1)
 })
-test('An unscaled Helius quantity uses the issuer multiplier even with a Kraken quote. Public RPC shares stay unchanged', async (t) => {
+test('Helius uses the issuer multiplier when Jupiter supplies only the stock reference. Public RPC shares stay unchanged', async (t) => {
   mock(t, (u) =>
-    u.hostname === 'api.kraken.com'
-      ? { result: { AAPLxUSD: { c: ['204'] } } }
+    u.hostname === 'api.jup.ag'
+      ? { [apple]: { stockData: { price: 204 }, usdPrice: 5000 } }
       : u.pathname.endsWith('multiplier')
         ? { currentMultiplier: 1.5 }
         : new Response(null, { status: 429 }),
@@ -136,18 +142,21 @@ test('An unscaled Helius quantity uses the issuer multiplier even with a Kraken 
   assert.equal(sum([raw, ui]), 1020)
 })
 test('Market fallbacks preserve manual prices and use CoinGecko mints, DefiLlama IDs and liquid DEX pairs', async (t) => {
+  const mint = 'F'.repeat(40)
+  const token = (): Position => ({ ...coin('TEST', 1, 'Solana'), contract: mint })
   let dex = false
   mock(t, (u) => {
-    if (u.pathname.includes('/token_price/')) return dex ? {} : { [apple]: { usd: 300 } }
+    if (u.hostname === 'api.jup.ag') return new Response(null, { status: 429 })
+    if (u.pathname.includes('/token_price/')) return dex ? {} : { [mint]: { usd: 300 } }
     if (u.hostname === 'coins.llama.fi')
       return {
         coins: {
           'coingecko:near': { price: 7, confidence: 0.92 },
-          ['solana:' + apple]: { price: 2, confidence: 0.01 },
+          ['solana:' + mint]: { price: 2, confidence: 0.01 },
         },
       }
     if (u.hostname === 'api.dexscreener.com')
-      return [vvv, apple, apple, apple].map((mint, i) => ({
+      return [vvv, mint, mint, mint].map((mint, i) => ({
         baseToken: { address: mint },
         chainId: 'solana',
         liquidity: { usd: [90000, 100, 30000, 20000][i] },
@@ -157,13 +166,13 @@ test('Market fallbacks preserve manual prices and use CoinGecko mints, DefiLlama
   })
   const near = coin('NEAR', 1, 'NEAR')
   const manual = { ...near, price: 4, manual: true }
-  const first = applePosition()
+  const first = token()
   await prices([first, near, manual], {})
   assert.equal(manual.price, 4)
   assert.deepEqual([near.price, near.priceSource], [7, 'DefiLlama'])
   assert.deepEqual([first.price, first.priceSource], [300, 'CoinGecko'])
   dex = true
-  const second = applePosition()
+  const second = token()
   await prices([second], {})
   assert.deepEqual([second.price, second.priceSource], [302, 'DEX Screener'])
 })

@@ -276,10 +276,20 @@ export function snapshot(accounts: Account[], at = Date.now()): Snapshot {
     defi[a.id] = sum(a.positions.filter((p) => positionKind(p) === 'defi'))
     staking[a.id] = sum(a.positions.filter((p) => positionKind(p) === 'staking'))
     for (const p of a.positions)
-      if (p.price !== null && positionKind(p) === 'asset') prices[assetKey(p)] = p.price
+      if (p.price !== null && positionKind(p) === 'asset') prices[priceKey(p)] = p.price
   }
   return { at, values, defi, staking, nfts, prices, components }
 }
+export const stockPriceSource = 'Jupiter stock reference'
+export const isStockReference = (p: Pick<Position, 'priceSource'>) =>
+  p.priceSource === stockPriceSource || p.priceSource === 'Previous ' + stockPriceSource
+
+// Keep reference-price history separate from the pre-upgrade swap series.
+// The asset identity and already recorded portfolio totals stay unchanged.
+export function priceKey(p: Position) {
+  return (isStockReference(p) ? 'reference:' : '') + assetKey(p)
+}
+
 // Unverified on-chain assets must not inherit the price of a well-known ticker.
 export function assetKey(p: Position) {
   if (p.assetClass === 'nft') return 'nft:' + JSON.stringify([p.chain, p.contract, p.tokenId ?? p.id])

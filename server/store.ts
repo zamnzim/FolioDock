@@ -14,6 +14,8 @@ import {
   day,
   snapshot,
   assetKey,
+  isStockReference,
+  priceKey,
   stripAddress,
   assetTotals,
   positionKind,
@@ -24,6 +26,7 @@ import type { MarketCache } from './markets.ts'
 import { monitor, checked } from './health.ts'
 import type { Health, Position } from '../shared/model.ts'
 import { supplement, classify } from './extra.ts'
+import { stockMint, clearSwapQuote } from './xstocks.ts'
 import { wallet } from './wallets.ts'
 
 export type State = {
@@ -110,7 +113,16 @@ export function openStore(dir: string, password?: string) {
       throw new Error('Failed to unlock portfolio. Check the original password and volume.')
     }
   }
-  for (const a of state.accounts) for (const p of a.positions) classify(p)
+  for (const a of state.accounts) {
+    let refreshStocks = false
+    for (const p of a.positions) {
+      classify(p)
+      if (p.manual || p.assetClass === 'nft' || !stockMint(p)) continue
+      if (p.price != null && !isStockReference(p)) refreshStocks = true
+      clearSwapQuote(p)
+    }
+    if (refreshStocks) a.warnings.push('Refresh balances to load underlying xStock reference prices.')
+  }
   function save(next: State) {
     const iv = randomBytes(12),
       cipher = createCipheriv('aes-256-gcm', key, iv)
@@ -194,6 +206,7 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache) {
         p.rawQuantity == null &&
         (!p.protocol || p.coinId) &&
         saved?.price != null &&
+        (!stockMint(p) || isStockReference(saved)) &&
         assetKey(saved) === assetKey(p)
       ) {
         p.price = saved.price
@@ -215,7 +228,7 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache) {
       a.warnings.push(unknown + ' unpriced holding' + (unknown > 1 ? 's' : '') + ' excluded from totals.')
     const yesterday = s.history.find((p) => p.at >= Date.now() - day && p.at < Date.now() - day + 3600000)
     for (const p of a.positions) {
-      const before = yesterday?.prices[assetKey(p)]
+      const before = yesterday?.prices[priceKey(p)]
       if (!p.protocol && !p.manual && p.price != null && p.change == null && before && before > 0)
         p.change = (p.price / before - 1) * 100
     }

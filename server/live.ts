@@ -1,4 +1,5 @@
-import { assetKey, day, type Position } from '../shared/model.ts'
+import { priceKey, day, isStockReference, stockPriceSource, type Position } from '../shared/model.ts'
+import { stockMint, clearSwapQuote } from './xstocks.ts'
 import { monitor } from './health.ts'
 import { prices, type MarketCache } from './markets.ts'
 import { record, type State } from './store.ts'
@@ -36,16 +37,23 @@ export function livePrices(feeds: MarketCache) {
       change: undefined,
     }))
     const lastSync = Math.max(0, ...base.accounts.map((a) => a.updated ?? 0))
-    const exchangesOnly = Date.now() - Math.max(lastFallback, lastSync) < 120_000
-    await monitor(view, () => prices(quotes, view.keys, feeds, exchangesOnly))
-    if (!exchangesOnly) lastFallback = Date.now()
+    const primaryOnly = Date.now() - Math.max(lastFallback, lastSync) < 120_000
+    await monitor(view, () => prices(quotes, view.keys, feeds, primaryOnly))
+    if (!primaryOnly) lastFallback = Date.now()
     const now = Date.now()
     const yesterday = view.history.find((p) => p.at >= now - day && p.at < now - day + 3600000)
     let refreshed = false
     for (const [i, quote] of quotes.entries()) {
-      if (quote.price == null || !Number.isFinite(quote.price)) continue
       const item = targets[i]
-      const before = yesterday?.prices[assetKey(item)]
+      if (quote.price == null || !Number.isFinite(quote.price)) {
+        if (stockMint(item) && item.assetClass !== 'nft') {
+          clearSwapQuote(item)
+          if (isStockReference(item)) item.priceSource = 'Previous ' + stockPriceSource
+        }
+        continue
+      }
+      const before = yesterday?.prices[priceKey(quote)]
+      if (isStockReference(quote)) delete item.change
       if (quote.change != null) item.change = quote.change
       else if (before && before > 0) item.change = (quote.price / before - 1) * 100
       else if (item.price && item.change != null)

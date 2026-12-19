@@ -1,7 +1,9 @@
-import { stripAddress, type Position } from '../shared/model.ts'
+import { stripAddress, stockPriceSource, type Position } from '../shared/model.ts'
 import { coin, request, type Keys } from './providers.ts'
 import { poolValue } from './pools.ts'
-import { contracts, mints, stocks, stockSymbols } from './tokens.ts'
+import { contracts, mints, stocks } from './tokens.ts'
+import { stockMint, clearSwapQuote } from './xstocks.ts'
+import { report } from './health.ts'
 
 const positive = (v: unknown) =>
   (typeof v === 'number' || typeof v === 'string') && Number.isFinite(Number(v)) && Number(v) > 0
@@ -33,10 +35,6 @@ function groups<T>(list: T[], size: number) {
   return result
 }
 const unique = (ids: string[]) => [...new Set(ids)]
-const isStock = (p: Position) =>
-  p.chain === 'Solana'
-    ? stocks.has(p.contract ?? '')
-    : (p.chain === 'Kraken' || p.assetClass === 'stock') && stockSymbols.has(p.symbol)
 const networkNames: Record<string, string> = {
   solana: 'solana',
   ethereum: 'ethereum',
@@ -72,50 +70,75 @@ function contractKey(p: Position) {
   if (/^0x[0-9a-f]{40}$/i.test(p.contract)) return network + ':' + p.contract.toLowerCase()
 }
 
-// DAS returns unscaled shares. Public RPC uiAmountString is already scaled.
-function scaleStock(p: Position, multiplier: unknown) {
-  if (p.rawQuantity == null || !positive(multiplier)) return
-  p.quantity = p.rawQuantity * Number(multiplier)
-  if (p.price != null && !p.priceSource) p.price /= Number(multiplier)
-  delete p.rawQuantity
+// A Jupiter stock reference is per displayed share. Scale raw Helius
+// balances once, never the reference price or already scaled RPC balances.
+function scaleStock(ps: Position[], multiplier: unknown) {
+  if (!positive(multiplier)) return
+  for (const p of ps) {
+    if (p.rawQuantity == null) continue
+    const quantity = p.rawQuantity * Number(multiplier)
+    if (!Number.isFinite(quantity)) continue
+    p.quantity = quantity
+    delete p.rawQuantity
+  }
 }
 
-async function issuer(ps: Position[]) {
-  const stocks = ps.filter((p) => isStock(p) && (p.rawQuantity != null || p.price == null))
-  for (const batch of groups(unique(stocks.map((p) => p.symbol)), 4).slice(0, 6)) {
+type StockPositions = Map<string, Position[]>
+async function shareMultipliers(holdings: StockPositions) {
+  const outstanding = [...holdings].filter(([, ps]) => ps.some((p) => p.rawQuantity != null))
+  for (const batch of groups(outstanding, 4).slice(0, 6)) {
     await Promise.all(
-      batch.map(async (symbol) => {
-        if (!stockSymbols.has(symbol)) return
-        const url = 'https://api.xstocks.fi/api/v2/public/assets/' + encodeURIComponent(symbol)
-        const matching = stocks.filter((p) => p.symbol === symbol)
-        const [units, quote] = await Promise.all([
-          matching.some((p) => p.rawQuantity != null) ? get(url + '/multiplier?network=Solana') : null,
-          matching.some((p) => p.price == null) ? get(url + '/price-data') : null,
-        ])
-        for (const p of matching) {
-          scaleStock(p, units?.currentMultiplier)
-          if (p.rawQuantity == null) apply(p, 'xStocks indicative quote', quote?.quote)
-        }
+      batch.map(async ([mint, ps]) => {
+        const symbol = stocks.get(mint)![0]
+        const units = await get(
+          'https://api.xstocks.fi/api/v2/public/assets/' +
+            encodeURIComponent(symbol) +
+            '/multiplier?network=Solana',
+        )
+        scaleStock(ps, units?.currentMultiplier)
       }),
     )
   }
 }
 
+// All positions in an issue share one lookup, including Kraken and EVM.
+// Never use usdPrice, usdPricePrescaled or priceChange24h for an xStock.
+type JupiterStock = {
+  stockData?: { id?: string; price?: unknown }
+  scaledUiConfig?: { multiplier?: unknown; newMultiplier?: unknown; newMultiplierEffectiveAt?: string }
+}
+function stockReference(positions: Position[], item?: JupiterStock) {
+  const scale = item?.scaledUiConfig
+  if (scale)
+    scaleStock(
+      positions,
+      Date.parse(scale.newMultiplierEffectiveAt ?? '') <= Date.now() ? scale.newMultiplier : scale.multiplier,
+    )
+  const data = item?.stockData
+  if (!data || !positive(data.price) || (data.id != null && data.id !== 'xstocks')) {
+    report('Jupiter', 'Underlying price unavailable for one or more xStocks.')
+    return
+  }
+  for (const p of positions) {
+    p.price = Number(data.price)
+    p.priceSource = stockPriceSource
+    delete p.change
+  }
+}
+
 // Preserve the case of Solana mints. A ticker alone must never identify an
 // arbitrary on-chain token, including one with the same symbol as an xStock.
-async function jupiter(ps: Position[], keys: Keys) {
+async function jupiter(ps: Position[], holdings: StockPositions, keys: Keys) {
   const sol = ps.filter(
     (p) =>
       p.chain === 'Solana' &&
       contractKey(p) &&
       (p.price == null || p.rawQuantity != null || (!p.coinId && !exchangeSource(p))),
   )
-  const mints = unique(sol.map((p) => p.contract!)).sort(
-    (a, b) => Number(stocks.has(b)) - Number(stocks.has(a)),
-  )
+  const mints = [...holdings.keys(), ...unique(sol.map((p) => p.contract!)).slice(0, 300)]
   const headers: Record<string, string> = keys.Jupiter ? { 'x-api-key': keys.Jupiter.key } : {}
   // Limit the load from wallets containing large volumes of unsolicited tokens.
-  const batches = groups(mints, 50).slice(0, 6)
+  const batches = groups(mints, 50)
   let last = 0
   async function read(path: string) {
     const wait = last + (keys.Jupiter ? 1050 : 2050) - Date.now()
@@ -126,22 +149,17 @@ async function jupiter(ps: Position[], keys: Keys) {
   for (const batch of batches) {
     const q = await read('price/v3?ids=' + batch.join(','))
     if (!q) break
+    for (const mint of batch) {
+      const positions = holdings.get(mint)
+      if (positions) stockReference(positions, q[mint])
+    }
     for (const p of sol) {
       if (!batch.includes(p.contract!)) continue
       const item = q?.[p.contract!]
-      const scale = item?.scaledUiConfig
-      if (p.rawQuantity != null && scale) {
-        const multiplier =
-          Date.parse(scale.newMultiplierEffectiveAt) <= Date.now() ? scale.newMultiplier : scale.multiplier
-        if (positive(multiplier)) {
-          scaleStock(p, multiplier)
-          if (positive(item.usdPrice) && !exchangeSource(p)) p.price = null
-        }
-      }
       apply(p, 'Jupiter', item?.usdPrice, item?.priceChange24h)
     }
     const missing = batch.filter(
-      (mint) => !stocks.has(mint) && sol.some((p) => p.contract === mint && !p.coinId),
+      (mint) => !holdings.has(mint) && sol.some((p) => p.contract === mint && !p.coinId),
     )
     if (!missing.length) continue
     const rows = await read('tokens/v2/search?query=' + missing.join(','))
@@ -208,8 +226,7 @@ async function exchangePrices(ps: Position[], cache: MarketCache) {
   const unresolved: Position[] = []
   for (const p of ps) {
     if (p.symbol === 'USD' && !p.contract) continue
-    if (isStock(p)) symbols.set(p, p.chain === 'Solana' ? stocks.get(p.contract!)![0] : p.symbol)
-    else if (p.contract) {
+    if (p.contract) {
       const known = knownDeployments.get(contractKey(p) ?? '')
       if (known) symbols.set(p, known)
       else if (p.chain === 'Solana' && Object.hasOwn(mints, p.contract)) symbols.set(p, mints[p.contract][0])
@@ -225,15 +242,10 @@ async function exchangePrices(ps: Position[], cache: MarketCache) {
       if (p.symbol === stripAddress(p.contract!)) p.symbol = ticker
     }
   }
-  const stock = Array.from(symbols.keys()).some(isStock)
-  const spot = Array.from(symbols.keys()).some((p) => !isStock(p))
-  const root = 'https://api.kraken.com/0/public/Ticker'
-  const [products, kraken, equities] = await Promise.all([
-    spot
-      ? feed('https://api.coinbase.com/api/v3/brokerage/market/products?product_type=SPOT&limit=1000', cache)
-      : null,
-    spot ? feed(root, cache) : null,
-    stock ? feed(root + '?asset_class=tokenized_asset', cache) : null,
+  if (!symbols.size) return
+  const [products, kraken] = await Promise.all([
+    feed('https://api.coinbase.com/api/v3/brokerage/market/products?product_type=SPOT&limit=1000', cache),
+    feed('https://api.kraken.com/0/public/Ticker', cache),
   ])
   const usd = new Map<string, { price: number; change?: number }>()
   if (Array.isArray(products?.products))
@@ -248,18 +260,18 @@ async function exchangePrices(ps: Position[], cache: MarketCache) {
     }
   const missing = new Map<Position, string>()
   for (const [p, symbol] of symbols) {
-    const market = isStock(p) ? equities?.result : kraken?.result
+    const market = kraken?.result
     const ticker =
       market?.[symbol + 'USD'] ?? market?.[legacy[symbol]] ?? market?.[symbol === 'BTC' ? 'XBTUSD' : '']
     const last = ticker?.c?.[0]
-    const cb = isStock(p) ? undefined : usd.get(symbol)
+    const cb = usd.get(symbol)
     if (positive(last) && (p.chain === 'Kraken' || !cb)) {
       p.price = Number(last)
       p.priceSource = 'Kraken'
     } else if (cb) {
       p.price = cb.price
       p.priceSource = 'Coinbase'
-    } else if (!isStock(p)) missing.set(p, symbol)
+    } else missing.set(p, symbol)
     if (cb?.change != null) p.change = cb.change
   }
   if (missing.size) {
@@ -368,7 +380,7 @@ export async function prices(
   positions: Position[],
   keys: Keys,
   cache: MarketCache = new Map(),
-  exchangesOnly = false,
+  primaryOnly = false,
 ) {
   const conversions = new Map<string, Position>()
   for (const p of positions)
@@ -384,26 +396,48 @@ export async function prices(
 
   // An LP can have an authoritative net value even if individual token quotes
   // are absent. Fill its components by contract without adding them to NAV.
-  const components = positions.flatMap((p) =>
-    (p.pool ?? [])
-      .filter((t) => t.contract && t.price == null)
-      .map((t) => ({ token: t, quote: { ...t, id: t.contract!, chain: p.chain, name: t.symbol } })),
-  )
-  const targets = [...ps, ...components.map((c) => c.quote)]
+  const components = positions
+    .filter((p) => !p.manual)
+    .flatMap((p) =>
+      (p.pool ?? [])
+        .filter((t) => t.contract && (t.price == null || stockMint({ ...t, chain: p.chain })))
+        .map((t) => ({
+          token: t,
+          parent: p,
+          quote: { ...t, id: t.contract!, chain: p.chain, name: t.symbol } satisfies Position,
+        })),
+    )
+  // Split out xStocks before considering any market or provider quotes.
+  const holdings: StockPositions = new Map()
+  const market: Position[] = []
+  function route(p: Position) {
+    const mint = stockMint(p)
+    if (!mint) return false
+    clearSwapQuote(p)
+    if (!holdings.has(mint)) holdings.set(mint, [])
+    holdings.get(mint)!.push(p)
+    return true
+  }
+  for (const p of ps) if (!route(p)) market.push(p)
+  const targets = [...market]
+  for (const { quote, parent } of components) {
+    if (!route(quote)) targets.push(quote)
+    else if (!parent.aggregate) parent.price = null
+  }
   await exchangePrices(targets, cache)
-  if (!exchangesOnly) {
-    await jupiter(ps, keys)
-    await issuer(ps)
+  await jupiter(primaryOnly ? [] : market, holdings, keys)
+  if (!primaryOnly) {
+    await shareMultipliers(holdings)
     const pro = keys['DefiLlama Pro']
     if (pro) await llama(targets, pro.key)
-    if (keys.CryptoCompare) await cryptoCompare(ps, keys.CryptoCompare.key)
-    await gecko(ps, keys)
+    if (keys.CryptoCompare) await cryptoCompare(market, keys.CryptoCompare.key)
+    await gecko(market, keys)
     await llama(targets)
-    await dex(ps)
+    await dex(market)
   }
   for (const { token, quote } of components) token.price = quote.price
   for (const p of positions) {
-    if (!p.pool || (p.price != null && !p.partialPool)) continue
+    if (p.manual || !p.pool || (p.price != null && !p.partialPool)) continue
     const priced = p.pool.filter((t) => t.price != null)
     p.price = poolValue(priced)
     p.partialPool = priced.length !== p.pool.length && priced.length > 0
