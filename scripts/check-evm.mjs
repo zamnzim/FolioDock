@@ -1,4 +1,5 @@
 // Read-only integration check. No application data, login, or wallet input.
+import { extraRpc } from '../shared/evm.ts'
 import { networks, publicEvm } from '../shared/model.ts'
 const sample = '0x000000000000000000000000000000000000dead'
 async function verify(chain, host) {
@@ -42,20 +43,32 @@ for (let i = 0; i < checks.length; i += 10) {
   )
 }
 let passed = 0,
-  unavailable = 0
+  unavailable = 0,
+  keyed = 0
 for (const n of all) {
   const checks = results.get(n.id) ?? []
   const works = checks.some((v) => v.ok)
+  const optional = !checks.length && n.chain && extraRpc(n.chain, ['RouteMesh', 'thirdweb'])
   if (works) passed++
   else if (checks.length) unavailable++
+  else if (optional) keyed++
   console.log(
     [
-      works ? 'PASS' : checks.length ? 'FAIL' : 'MANUAL',
+      works ? 'PASS' : checks.length ? 'FAIL' : optional ? 'KEYED-UNVERIFIED' : 'MANUAL',
       n.id,
       n.chain ?? '-',
       ...checks.map((c) => c.host + '=' + (c.ok ? 'OK' : c.reason)),
     ].join(' '),
   )
 }
-console.log('Verified', passed, 'Failed', unavailable, 'Manual', all.length - passed - unavailable)
+console.log(
+  'Verified',
+  passed,
+  'Failed',
+  unavailable,
+  'Keyed (untested)',
+  keyed,
+  'Manual',
+  all.length - passed - unavailable - keyed,
+)
 if (unavailable) process.exitCode = 1

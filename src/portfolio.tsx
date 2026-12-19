@@ -37,8 +37,10 @@ import {
   coverage,
   explorerUrl,
 } from '../shared/model.ts'
-import { Logo } from './icons.tsx'
-import { assets, signedMoney, money, quantity, ago } from './format.ts'
+import { Logo, AssetLogo, SourceLogo } from './icons.tsx'
+import { filterAccounts, filterHistory } from './networks.ts'
+import { locationOf } from '../shared/locations.ts'
+import { assets, money, quantity, ago } from './format.ts'
 import { Allocation, Balance, Quote, Change, Sparkline } from './charts.tsx'
 import { useUI } from './context.ts'
 
@@ -85,7 +87,7 @@ function Movers({ accounts }: { accounts: Account[] }) {
           <button key={a.id} className="panel mover" onClick={() => open({ kind: 'asset', asset: a })}>
             <div className="row-between">
               <div className="identity">
-                <Logo id={a.symbol} logo={a.logo} size={34} />
+                <AssetLogo asset={a} size={34} />
                 <div>
                   <h3>{a.symbol}</h3>
                   <small>{a.name}</small>
@@ -248,7 +250,7 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
               <tr>
                 <th>{head('name', 'Asset')}</th>
                 <th>{head('price', 'Price')}</th>
-                <th>{head('change', split && tab === 'stock' ? '24h P&L' : '24h')}</th>
+                <th>{head('change', '24h %')}</th>
                 {!short && <th>Last 24h</th>}
                 <th>Balance</th>
                 <th>{head('value', 'Value')}</th>
@@ -259,7 +261,7 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
                 <tr key={a.id} onClick={() => open({ kind: 'asset', asset: a })}>
                   <td>
                     <button className="identity bare">
-                      <Logo id={a.symbol} logo={a.logo} size={32} />
+                      <AssetLogo asset={a} size={34} />
                       <span>
                         <b>{a.name}</b>
                         <small>{a.symbol}</small>
@@ -271,11 +273,6 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
                   </td>
                   <td>
                     <Change n={a.change} />
-                    {a.assetClass === 'stock' && a.pnl24h != null && (
-                      <small className={'stock-pnl ' + (a.pnl24h >= 0 ? 'up' : 'down')}>
-                        {hidden ? '••••' : signedMoney(a.pnl24h)}
-                      </small>
-                    )}
                   </td>
                   {!short && (
                     <td>
@@ -370,7 +367,7 @@ function PoolRow({ p, a }: { p: Position; a: Account }) {
               {tokens.map((t, i) => (
                 <div className="row-between" key={i}>
                   <div className="identity">
-                    <Logo id={t.symbol} size={21} />
+                    <SourceLogo id={t.symbol} size={24} locations={[locationOf(a, p)]} />
                     <b>
                       {hidden ? '••••' : quantity(t.quantity)} {t.symbol}
                     </b>
@@ -412,7 +409,7 @@ function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }
       onClick={() => open({ kind: 'position', account: a, position: p })}
     >
       <span className="identity">
-        <Logo id={p.symbol} logo={p.logo} size={34} />
+        <SourceLogo id={p.symbol} logo={p.logo} locations={[locationOf(a, p)]} size={34} />
         <span>
           <b>
             {p.symbol} ·{' '}
@@ -458,7 +455,7 @@ function PositionRow({ p, a }: { p: Position; a: Account }) {
   return (
     <button className="position-row" onClick={() => open({ kind: 'position', account: a, position: p })}>
       <div className="identity">
-        <Logo id={p.protocol!} fallback={p.symbol} size={34} />
+        <SourceLogo id={p.protocol!} fallback={p.symbol} locations={[locationOf(a, p)]} size={34} />
         <div>
           <b>{p.protocol}</b>
           <small>
@@ -536,7 +533,7 @@ function Positions({
 }
 
 export function AccountSummary({ a }: { a: Account }) {
-  const { go, hidden, data } = useUI()
+  const { go, hidden, data, scope } = useUI()
   return (
     <button className="panel account-card" onClick={() => go('account/' + a.id)}>
       <div className="row-between">
@@ -544,7 +541,11 @@ export function AccountSummary({ a }: { a: Account }) {
           <AccountIcon a={a} />
           <div>
             <h3>{a.name}</h3>
-            <small>{a.exchange || network(a.network)?.name}</small>
+            <small>
+              {a.network === 'evm' && scope
+                ? locationOf(a, a.positions[0]).name
+                : a.exchange || network(a.network)?.name}
+            </small>
           </div>
         </div>
         <ChevronRight size={18} />
@@ -655,8 +656,8 @@ function AccountDetails({ a }: { a: Account }) {
 }
 
 export function Dashboard({ account, section }: { account?: Account; section?: Section }) {
-  const { data, hidden, toggle, open } = useUI()
-  const accounts = account ? [account] : data.accounts
+  const { data, hidden, toggle, open, scope } = useUI()
+  const accounts = filterAccounts(account ? [account] : data.accounts, scope)
   const ps = accounts.flatMap((a) => a.positions).filter((p) => !section || positionKind(p) === section)
   if (!accounts.length)
     return (
@@ -670,7 +671,7 @@ export function Dashboard({ account, section }: { account?: Account; section?: S
     )
   return (
     <>
-      {account && <AccountDetails a={account} />}
+      {account && <AccountDetails a={accounts[0]} />}
       {!account &&
         (accounts.some((a) => a.warnings.length) ||
           Object.values(data.health ?? {}).some((s) => s.error)) && (
@@ -684,7 +685,7 @@ export function Dashboard({ account, section }: { account?: Account; section?: S
           <Balance
             includeNfts={data.includeNfts}
             accounts={accounts}
-            history={data.history}
+            history={filterHistory(data.history, accounts, scope)}
             hidden={hidden}
             toggle={toggle}
             section={section}
@@ -715,7 +716,11 @@ export function Dashboard({ account, section }: { account?: Account; section?: S
 }
 export function Accounts({ exchanges }: { exchanges: boolean }) {
   const { data, open } = useUI()
-  const accounts = data.accounts.filter((a) => !!a.exchange === exchanges)
+  const { scope } = useUI()
+  const accounts = filterAccounts(
+    data.accounts.filter((a) => !!a.exchange === exchanges),
+    scope,
+  )
   const Icon = exchanges ? Landmark : Wallet
   return (
     <>

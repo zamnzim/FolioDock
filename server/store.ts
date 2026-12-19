@@ -16,6 +16,7 @@ import {
   day,
   snapshot,
   assetKey,
+  holdingKey,
   isStockReference,
   priceKey,
   stripAddress,
@@ -54,7 +55,7 @@ export function portfolioView(s: State) {
       if (p.assetClass === 'nft') {
         const { artUrl, artMetadata, logo, ...item } = p
         positions.push(s.showNftArtwork ? { ...item, logo } : item)
-      } else if (!min || positionKind(p) !== 'asset' || meetsMinimum(totals.get(assetKey(p))!, min))
+      } else if (!min || positionKind(p) !== 'asset' || meetsMinimum(totals.get(holdingKey(p))!, min))
         positions.push(p)
       else if (p.manual) hiddenManual.push(p)
     }
@@ -66,16 +67,20 @@ export function portfolioView(s: State) {
     // and DeFi series without mixing unfiltered totals into the portfolio chart.
     const values: Record<string, number> = {},
       nfts: Record<string, number> = { ...point.nfts }
+    const chains = point.chains ? structuredClone(point.chains) : undefined
     for (const [id, parts] of Object.entries(components ?? {})) {
       values[id] = (point.defi[id] ?? 0) + (point.staking?.[id] ?? 0)
       nfts[id] = 0
-      for (const [amount, total, nft] of parts) {
-        if (!nft && !meetsMinimum(total, min)) continue
+      for (const [amount, total, nft, chain] of parts) {
+        if (!nft && !meetsMinimum(total, min)) {
+          if (chain && chains?.[id]?.[chain]) chains[id][chain][0] -= amount
+          continue
+        }
         if (nft) nfts[id] += amount
         else values[id] += amount
       }
     }
-    return { ...point, values, nfts }
+    return { ...point, values, nfts, chains }
   })
   return {
     ...s,

@@ -33,14 +33,18 @@ import {
   value,
 } from '../shared/model.ts'
 import { useUI, keyInfo, type Modal } from './context.ts'
-import { Logo } from './icons.tsx'
-import { ago, assets, signedMoney, money, quantity } from './format.ts'
+import { Logo, AssetLogo, LocationLogo } from './icons.tsx'
+import { locationOf } from '../shared/locations.ts'
+import { filterAccounts } from './networks.ts'
+import { ago, assets, money, quantity } from './format.ts'
 import { AccountIcon } from './portfolio.tsx'
 import { Change, Sparkline, Quote } from './charts.tsx'
 
 function KeyIcon({ id }: { id: Provider }) {
   if (id === 'Coinbase' || id === 'Kraken') return <Logo id={id} size={40} />
   const colors = {
+    RouteMesh: '#72dce3',
+    thirdweb: '#bb8bfc',
     Helius: '#ff8750',
     Zerion: '#619aff',
     Etherscan: '#a7b5ff',
@@ -512,13 +516,21 @@ function KeyForm({ provider, connect }: { provider: Provider; connect?: boolean 
           ? 'API key name'
           : provider === 'Monerium'
             ? 'Client ID or access token'
-            : 'API key'}
+            : provider === 'thirdweb'
+              ? 'Client ID'
+              : 'API key'}
         <input
           required
           name="key"
           autoComplete="new-password"
           type={provider === 'Coinbase' ? 'text' : 'password'}
-          placeholder={provider === 'Coinbase' ? 'organizations/…/apiKeys/…' : 'Paste your API key'}
+          placeholder={
+            provider === 'Coinbase'
+              ? 'organizations/…/apiKeys/…'
+              : provider === 'thirdweb'
+                ? 'Paste your client ID'
+                : 'Paste your API key'
+          }
         />
       </label>
       {provider === 'Coinbase' && (
@@ -676,9 +688,11 @@ function Manual({ a, p }: { a: Account; p?: Position }) {
 function Finder() {
   const [q, set] = useState('')
   const { data, go, open, hidden } = useUI()
+  const { scope } = useUI()
+  const visible = filterAccounts(data.accounts, scope)
   const matches = (s: string) => s.toLowerCase().includes(q.toLowerCase().trim())
-  const accounts = data.accounts.filter((a) => matches(a.name + ' ' + (a.address ?? a.network)))
-  const tokens = assets(data.accounts, data.history).filter((a) => matches(a.name + ' ' + a.symbol))
+  const accounts = visible.filter((a) => matches(a.name + ' ' + (a.address ?? a.network)))
+  const tokens = assets(visible, data.history).filter((a) => matches(a.name + ' ' + a.symbol))
   return (
     <div className="options">
       <label className="search-field">
@@ -704,7 +718,7 @@ function Finder() {
           <Row
             key={a.id}
             title={a.name}
-            icon={<Logo id={a.symbol} logo={a.logo} />}
+            icon={<AssetLogo asset={a} />}
             subtitle={a.symbol + (hidden ? '' : ' · ' + money(a.value))}
             onClick={() => open({ kind: 'asset', asset: a })}
           />
@@ -840,6 +854,7 @@ function PortfolioSwitcher() {
 }
 
 function Content({ m }: { m: Modal }) {
+  const { scope } = useUI()
   const { submit, form, button } = useForm()
   const { demo, open, data, go, hidden } = useUI()
   const active = data.portfolios?.find((p) => p.id === data.portfolioId)
@@ -1132,7 +1147,12 @@ function Content({ m }: { m: Modal }) {
           onSubmit={form((f) =>
             submit(
               'accounts/rename',
-              { id: m.account.id, name: f.get('name'), validatorIds: validatorInput(f) },
+              {
+                id: m.account.id,
+                name: f.get('name'),
+                validatorIds: validatorInput(f),
+                enableSync: f.has('enableSync'),
+              },
               undefined,
               'Account renamed',
             ),
@@ -1142,6 +1162,12 @@ function Content({ m }: { m: Modal }) {
             Account name
             <input name="name" required defaultValue={m.account.name} maxLength={60} />
           </label>
+          {m.account.manualOnly && network(m.account.network)?.evm && (
+            <label className="check">
+              <input type="checkbox" name="enableSync" />
+              Enable automatic sync and keep manual positions
+            </label>
+          )}
           {(network(m.account.network)?.chain === 1 || m.account.network === 'evm') && (
             <ValidatorField ids={m.account.validatorIds} />
           )}
@@ -1153,19 +1179,24 @@ function Content({ m }: { m: Modal }) {
     case 'asset': {
       const ids = new Set(m.asset.entries.map((entry) => entry.account.id))
       const a = assets(
-        data.accounts.filter((account) => ids.has(account.id)),
+        filterAccounts(
+          data.accounts.filter((account) => ids.has(account.id)),
+          scope,
+        ),
         data.history,
       ).find((asset) => asset.id === m.asset.id)
       if (!a) return <p>This asset is no longer visible in your portfolio.</p>
       return (
         <div className="options">
           <div className="identity">
-            <Logo nft={a.assetClass === 'nft'} id={a.symbol} logo={a.logo} size={44} />
+            <AssetLogo asset={a} size={46} />
             <div>
               <h2>
                 <Quote amount={a.price} />
               </h2>
-              <small>{a.symbol} · USD</small>
+              <small>
+                {a.symbol} · USD{a.assetClass !== 'nft' ? ' · 24h change' : ''}
+              </small>
             </div>
             <Change n={a.change} pill />
           </div>
@@ -1186,14 +1217,26 @@ function Content({ m }: { m: Modal }) {
               <Quote amount={a.value} hidden={hidden} />
             </b>
           </div>
+          <div className="source-heading">
+            {a.locations.length > 1 ? 'Held across ' + a.locations.length + ' locations' : 'Held on'}
+          </div>
           {a.entries.map(({ p, account }, i) => (
             <Row
               key={i}
-              title={account.name}
-              subtitle={
-                p.chain + ' · ' + (hidden ? '••••' : quantity(p.quantity)) + (p.manual ? ' · Manual' : '')
+              title={
+                locationOf(account, p).name +
+                (account.exchange && account.name === account.exchange ? '' : ' · ' + account.name)
               }
-              icon={<AccountIcon a={account} />}
+              subtitle={
+                (hidden
+                  ? '••••'
+                  : quantity(p.quantity) +
+                    ' ' +
+                    p.symbol +
+                    ' · ' +
+                    money(p.price == null ? null : value(p))) + (p.manual ? ' · Manual' : '')
+              }
+              icon={<LocationLogo item={locationOf(account, p)} size={32} />}
               onClick={() =>
                 p.manual ? open({ kind: 'holding', account, position: p }) : go('account/' + account.id)
               }
@@ -1209,23 +1252,24 @@ function Content({ m }: { m: Modal }) {
                   : 'Excluded from portfolio totals'}
             </small>
           )}
-          {a.assetClass === 'stock' && (
-            <div className="row-between">
-              <span>24h P&amp;L</span>
-              <b className={a.pnl24h == null ? 'muted' : a.pnl24h >= 0 ? 'up' : 'down'}>
-                {hidden ? '••••' : a.pnl24h == null ? '—' : signedMoney(a.pnl24h)}
-              </b>
-            </div>
+          {a.partialChange && (
+            <small>24h change is based on holdings with a reliable comparison price.</small>
           )}
           {a.priceSource && <small>Price from {a.priceSource}</small>}
           {a.stockBaseline && (
             <small>
-              Compared with {money(a.stockBaseline.price)} per{' '}
-              {a.entries[0]?.p.stockMultiplier ? 'token' : 'share'} ·{' '}
-              {new Date(a.stockBaseline.at).toLocaleString()} · {a.stockBaseline.source}
+              24h comparison · {new Date(a.stockBaseline.at).toLocaleString()} · {a.stockBaseline.source}
             </small>
           )}
-          {a.entries[0]?.p.contract && <code>{a.entries[0].p.contract}</code>}
+          {a.entries[0]?.p.contract && a.locations.length === 1 && <code>{a.entries[0].p.contract}</code>}
+          {a.locations.length > 1 &&
+            a.entries
+              .filter((e) => e.p.contract)
+              .map(({ p, account }) => (
+                <code key={account.id + p.id}>
+                  {locationOf(account, p).name} · {p.contract}
+                </code>
+              ))}
         </div>
       )
     }

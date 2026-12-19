@@ -1,3 +1,5 @@
+import { networksIn, filterAccounts } from './networks.ts'
+import { NetworkSelect } from './icons.tsx'
 import { version } from '../package.json'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -78,6 +80,7 @@ function Tide() {
 const empty: Data = { accounts: [], history: [], keys: [], interval: 0, busy: false }
 function App() {
   const [route, setRoute] = useState(path)
+  const [networkFilter, setNetworkFilter] = useState('')
   const [live, setLive] = useState<Data | null>(null)
   const [livePrices, setLivePrices] = useState(false)
   const [demoData, setSample] = useState<Data | null>(null)
@@ -138,6 +141,7 @@ function App() {
     return () => clearTimeout(id)
   }, [toast, tick])
   const apply = useCallback((next: Data | null) => {
+    if (!next || next.portfolioId !== selection.current) setNetworkFilter('')
     selection.current = next?.portfolioId
     if (next?.portfolioId) sessionStorage.setItem('portfolio', next.portfolioId)
     else sessionStorage.removeItem('portfolio')
@@ -287,7 +291,18 @@ function App() {
       open({ kind: page === 'wallets' ? 'wallet' : 'exchange' }, true)
     else open({ kind: 'add' })
   }
-  const ui = { data, livePrices, demo, hidden, route, toggle, go, open, save, notify }
+  const options =
+    account && !account.exchange
+      ? networksIn([account])
+      : page === 'wallets'
+        ? networksIn(data.accounts.filter((a) => !a.exchange))
+        : page === 'assets' || page === 'overview'
+          ? networksIn(data.accounts)
+          : []
+  const scope = options.some((o) => o.id === networkFilter) ? networkFilter : ''
+  const picker =
+    options.length > 0 ? <NetworkSelect options={options} selected={scope} choose={setNetworkFilter} /> : null
+  const ui = { data, scope, livePrices, demo, hidden, route, toggle, go, open, save, notify }
   if (!live && !demoData)
     return (
       <UI.Provider value={ui}>
@@ -378,6 +393,7 @@ function App() {
               )}
               <h1>{title}</h1>
             </div>
+            {picker}
             <div className="tools">
               <button
                 className="icon search-button"
@@ -460,22 +476,25 @@ function App() {
               </span>
             </button>
           )}
-          {active && (
-            <button
-              className="mobile-portfolio"
-              onClick={() => open({ kind: 'workspace' })}
-              title="Switch portfolio"
-            >
-              <PortfolioAvatar id={active.id} />
-              <b>{active.name}</b>
-              <ChevronsUpDown size={15} />
-            </button>
-          )}
+          <div className="mobile-scope">
+            {active && (
+              <button
+                className="mobile-portfolio"
+                onClick={() => open({ kind: 'workspace' })}
+                title="Switch portfolio"
+              >
+                <PortfolioAvatar id={active.id} />
+                <b>{active.name}</b>
+                <ChevronsUpDown size={15} />
+              </button>
+            )}
+            {picker}
+          </div>
           <div className="content" key={route + (demo ? 'demo' : (data.portfolioId ?? 'private'))}>
             {account ? (
               <Dashboard account={account} />
             ) : page === 'assets' ? (
-              <Holdings accounts={data.accounts} />
+              <Holdings accounts={filterAccounts(data.accounts, scope)} />
             ) : page === 'defi' || page === 'staking' ? (
               <Dashboard section={page} />
             ) : page === 'wallets' || page === 'exchanges' ? (

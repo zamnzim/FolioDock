@@ -1,5 +1,5 @@
 import {
-  assetKey,
+  holdingKey,
   assetTotals,
   meetsMinimum,
   positionKind,
@@ -54,7 +54,7 @@ export function revalue<T extends Portfolio>(base: T, ticks: Map<string, Tick>, 
         (p) =>
           p.assetClass === 'nft' ||
           positionKind(p) !== 'asset' ||
-          meetsMinimum(totals.get(assetKey(p))!, min),
+          meetsMinimum(totals.get(holdingKey(p))!, min),
       ),
     }))
   }

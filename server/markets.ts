@@ -1,3 +1,4 @@
+import { tokenChanges } from './token-history.ts'
 import { cachedFeed, type MarketCache } from './market-cache.ts'
 import { robinhoodStocks } from './robinhood.ts'
 import { stockChanges } from './stock-history.ts'
@@ -222,11 +223,13 @@ async function deployments(cache: MarketCache) {
   return symbols
 }
 const exchangeSource = (p: Position) => p.priceSource === 'Coinbase' || p.priceSource === 'Kraken'
+// Do not use an unrelated ticker for a renamed or thinly listed native coin.
+const idOnly = (p: Position) => ['story-2', 'ether-1', 'thunder-token', 'velas'].includes(p.coinId ?? '')
 async function exchangePrices(ps: Position[], cache: MarketCache) {
   const symbols = new Map<Position, string>()
   const unresolved: Position[] = []
   for (const p of ps) {
-    if ((p.symbol === 'USD' && !p.contract) || p.coinId === 'story-2') continue
+    if ((p.symbol === 'USD' && !p.contract) || idOnly(p)) continue
     if (p.contract) {
       const known = knownDeployments.get(contractKey(p) ?? '')
       if (known) symbols.set(p, known)
@@ -317,6 +320,7 @@ async function exchangePrices(ps: Position[], cache: MarketCache) {
 async function nativeFallbacks(ps: Position[], cache: MarketCache) {
   for (const [chain, symbol, id] of [
     ['GoChain', 'GO', 'go-gochain'],
+    ['Expanse', 'EXP', 'exp-expanse'],
     ['Story', 'DATA', 'ip-story'],
   ]) {
     const pending = ps.filter(
@@ -343,13 +347,21 @@ async function gecko(ps: Position[], keys: Keys) {
   const root = 'https://api.coingecko.com/api/v3/simple/'
   for (const batch of groups(ids, 100)) {
     const data = await get(
-      root + 'price?vs_currencies=usd&include_24hr_change=true&ids=' + batch.join(','),
+      root +
+        'price?vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true&ids=' +
+        batch.join(','),
       headers,
     )
     if (!data) return
     for (const p of ps)
       if (p.coinId && batch.includes(p.coinId)) {
         const item = data?.[p.coinId]
+        const age = Date.now() / 1000 - Number(item?.last_updated_at)
+        if (
+          (item?.last_updated_at != null || p.coinId === 'ether-1') &&
+          (!Number.isFinite(age) || age > 86400 || age < -300)
+        )
+          continue
         apply(p, 'CoinGecko', item?.usd, item?.usd_24h_change)
       }
   }
@@ -370,12 +382,7 @@ async function gecko(ps: Position[], keys: Keys) {
 }
 async function cryptoCompare(ps: Position[], key: string) {
   const candidates = ps.filter(
-    (p) =>
-      !p.contract &&
-      p.coinId &&
-      p.coinId !== 'story-2' &&
-      p.price == null &&
-      /^[A-Z0-9]{2,14}$/.test(p.symbol),
+    (p) => !p.contract && p.coinId && !idOnly(p) && p.price == null && /^[A-Z0-9]{2,14}$/.test(p.symbol),
   )
   for (const symbols of groups(unique(candidates.map((p) => p.symbol)), 40)) {
     const data = await get(
@@ -403,6 +410,7 @@ async function llama(ps: Position[], key?: string) {
       if (
         !item ||
         Number(item.confidence) < 0.5 ||
+        (p.coinId === 'ether-1' && !Number.isFinite(item.timestamp)) ||
         (item.timestamp && Date.now() / 1000 - item.timestamp > 86400)
       )
         continue
@@ -518,5 +526,8 @@ export async function prices(
       p.price = null
       delete p.priceSource
     }
-  if (holdings.size || rh.size) await stockChanges(ps, history, cache)
+  await Promise.all([
+    tokenChanges(market, history, cache, primaryOnly, contractKey),
+    holdings.size || rh.size ? stockChanges(ps, history, cache) : undefined,
+  ])
 }

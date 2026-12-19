@@ -17,7 +17,7 @@ A self-hosted, read-only dashboard for multiple crypto and DeFi portfolios. Trac
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.5.0`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.6.0`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
 | Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. You can explore the demo without API keys. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.5.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.5.0) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.5.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.5.0-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.6.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.6.0) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.6.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.6.0-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.5.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.6.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.5.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.6.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.5.0
+  ghcr.io/zamnzim/foliodock:0.6.0
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -187,6 +187,14 @@ Bitcoin discovery runs on your server. The extended public key stays in your enc
 
 ### Assets and totals
 
+Choose **All networks** on Overview, Assets or Wallets to focus on one blockchain. Overview and Assets also let you choose an exchange. Use the **×** beside the selection to clear it. [See a wallet filtered to Base](docs/screenshots/filtered-wallet.png). For wallets spanning multiple networks, filtered charts start with the first snapshots saved by this version. Older snapshots still appear in the full portfolio.
+
+Matching holdings share a row. For example, ETH on Ethereum and Base appears with both network badges, plus Coinbase or Kraken badges if you also hold it there. Click the row to see each location, account, quantity and value. A matching ticker alone cannot merge two unrelated contracts.
+
+![ETH details with the balance split across Ethereum, Base, Coinbase and Kraken](docs/screenshots/asset-locations.png)
+
+**24h %** shows the percentage change in price for tokens and stocks. **Price** is the current unit price and **Value** is what you own at that price. The portfolio’s **24h P&L** remains an estimate of the dollar change on current holdings. A dash means there is no reliable comparison.
+
 Open **Assets** or an individual wallet or exchange to switch between **Tokens**, **Stocks** and **NFTs**. Each tab shows its own subtotal. Stocks include recognized xStocks, Robinhood stock tokens and manual stock entries. To enter a holding yourself, open an account and choose **+ Position**.
 
 | Setting | How it works |
@@ -219,6 +227,7 @@ After unlocking your portfolio, turn on **Live prices** in the header to update 
 - If the switch stays at **Live · 15s** with supported pairs, allow outbound connections to `ws-feed.exchange.coinbase.com` and `ws.kraken.com`. If you use a reverse proxy, enable streaming responses without buffering for `/api/stream`. The browser connects only to your FolioDock server for prices.
 - Live mode uses the latest saved quantities and keeps manual prices unchanged. Use **Refresh balances** or **Settings → Automatic refresh** for wallet activity, staking rewards, NFT floors, pool balances and exchange deposits or withdrawals.
 - To reduce rate limits, FolioDock batches [Coinbase USD products](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/public/list-public-products) and [Kraken tickers](https://docs.kraken.com/api/docs/rest-api/get-ticker-information/). For crypto, Kraken holdings prefer Kraken and other supported assets prefer Coinbase. On-chain tokens are matched by their mint or network and contract address.
+- When a token has a price but no daily change, FolioDock looks for a saved unit price within an hour of the 24-hour mark. It can also use [DefiLlama history](https://api-docs.defillama.com/), [Coinbase’s 24-hour opening price](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-stats) or [Kraken’s five-minute history](https://docs.kraken.com/api/docs/rest-api/get-ohlc-data/). These requests use asset identifiers or market pairs.
 
 No key is required for public prices. Open an asset to check the quote source when available. If you run into rate limits, go to **API keys** and add a [Jupiter key](https://portal.jup.ag/) for Solana tokens or a [CoinGecko Demo key](https://www.coingecko.com/en/developers/dashboard) for broader coverage. [NearBlocks](https://nearblocks.io/apis) is optional for NEAR staking. Exchange balances still require read-only exchange credentials.
 
@@ -230,9 +239,9 @@ FolioDock values recognized xStocks in Solana wallets, EVM wallets and Kraken ac
 
 - Open **Assets → Stocks** and select a holding to see **Price from Jupiter stock reference**. FolioDock matches the [Solana mint](server/xstocks.json), [EVM deployment](server/xstocks-evm.json) or Kraken symbol and applies [share multipliers](https://docs.xstocks.fi/developers) to raw Solana balances once.
 - If a reference is unavailable, FolioDock can reuse a previous reference and label it as such. Without a verified price the holding stays unpriced. Manual prices remain unchanged.
-- After upgrading, select **Refresh balances** once. **Assets → Stocks** shows the 24-hour percentage and estimated dollar P&L on your current shares. Open a stock to see its comparison price, timestamp and source. Older portfolio snapshots keep their original totals.
+- After upgrading, select **Refresh balances** once. **Assets → Stocks** shows the 24-hour percentage. Open a stock to see the comparison timestamp and source when available. Older portfolio snapshots keep their original totals.
 - FolioDock looks for the nearest saved Jupiter reference for each stock within an hour of the 24-hour mark. If none is available, it requests public [Yahoo Finance price history](https://finance.yahoo.com/quote/VXUS/history/) for the underlying stock or ETF. The server sends only the [listing](server/stock-listings.json) and any required currency pair, and caches the history for six hours. Listing exceptions are based on the [xStocks asset directory](https://docs.xstocks.fi/apis/openapi/assets/list_public_assets).
-- The estimate uses the last completed five-minute interval at or before the comparison time, including extended hours when supplied. On weekends or holidays this may be an earlier close. Foreign listings use historical USD conversion rates. Public history can be delayed or unavailable. If no valid comparison exists, P&L shows a dash. Last-swap changes never supply the comparison.
+- The estimate uses the last completed five-minute interval at or before the comparison time, including extended hours when supplied. On weekends or holidays this may be an earlier close. Foreign listings use historical USD conversion rates. Public history can be delayed or unavailable. If no valid comparison exists, **24h %** shows a dash. Last-swap changes never supply the comparison.
 
 ### API status and fallbacks
 
@@ -242,6 +251,8 @@ Open **API keys → API status** after a sync. Errors identify the provider and 
 | --- | --- |
 | [DefiLlama](https://api-docs.defillama.com/) and [DefiLlama Pro](https://defillama.com/subscription) | Free USD quotes work automatically. A Pro key enables additional quote requests. If a price is missing or the request fails, FolioDock continues to other providers, including the public endpoint. |
 | [CryptoCompare](https://developers.coindesk.com/) | Optional CoinDesk Data key for USD quotes on mapped coins. CoinGecko and public price sources can fill gaps. |
+| [RouteMesh](https://routeme.sh/) | Save an RPC key for fallback native balances. Keep the management token private. See [additional EVM networks](#additional-evm-networks). |
+| [thirdweb](https://thirdweb.com/create-api-key) | Use the [Client ID](https://portal.thirdweb.com/typescript/v5/client) for fallback native balances. Keep the secret key private. |
 | [Blockscout](https://docs.blockscout.com/devs/pro-api-responses-and-routes) | A PRO key enables the gateway. If it returns HTTP 402, check the key and remaining credits, then choose **Test saved keys**. FolioDock pauses automatic gateway requests for 15 minutes and tries other sources. It never authorizes a payment. |
 | [OpenSea](https://docs.opensea.io/reference/get_nfts_by_account) | Discover EVM NFTs and estimate prices from [collection floors](https://docs.opensea.io/reference/get_collection_stats). If discovery fails, FolioDock tries [Zerion](https://developers.zerion.io/api-reference/wallets/get-wallet-nft-positions) when configured, then Blockscout where available. Blockscout supplies ownership only. |
 | [Beaconcha.in](https://docs.beaconcha.in/api-reference/ethereum/validators/balances) | Enter validator indices for free-tier queries or keyless public Beacon node lookups. Automatic discovery by withdrawal address needs a plan supporting that filter. |
@@ -307,7 +318,7 @@ Encrypt backups separately and keep any custom password safe. To restore, stop t
 
 ### Update FolioDock
 
-Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep your original `.env` and data volume. Version 0.5.0 automatically moves existing data into **My portfolio** on first start. To roll back to an older version, restore your pre-upgrade backup. After upgrading, select **Refresh balances** for existing All EVM wallets.
+Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep your original `.env` and data volume. Upgrades from versions before 0.5.0 move existing data into **My portfolio**. To roll back to an older version, restore your pre-upgrade backup. After upgrading, select **Refresh balances** for existing All EVM wallets.
 
 - **Docker Compose** — Run `docker compose pull`, then `docker compose up -d --wait` in the same project directory to update `latest`. To stay on a specific release, replace `latest` with its version in `compose.yaml`.
 - **Docker run** — Pull the new image first. Run `docker stop foliodock` and `docker rm foliodock`. Repeat the [run command](#docker-run) with the new tag, the same volume and your original options.
@@ -357,7 +368,7 @@ Select any screenshot to open the full-size image. These images use synthetic ho
 
 Choose **Wallets → Add wallet → All EVM networks** and enter one public `0x` address. Already tracking that address? Select **Refresh balances** once after upgrading. Review the wallet's sync warnings and **API keys → API status** for missing or stale results. A broad scan can take longer than a single-chain refresh and sends the address to multiple public providers.
 
-FolioDock checks **48 mainnets for native balances** without an API key. The [network check](scripts/check-evm.mjs) tests each configured RPC for the expected chain ID, a valid balance response and a block less than 24 hours old. A passing check verifies that route at the time of the test. It cannot guarantee future availability or complete token, NFT or DeFi coverage.
+FolioDock checks **50 mainnets for native balances** without an API key. The [network check](scripts/check-evm.mjs) tests each configured RPC for the expected chain ID, a valid balance response and a block less than 24 hours old. A passing check verifies that route at the time of the test. It cannot guarantee future availability or complete token, NFT or DeFi coverage.
 
 - **Robinhood Chain** uses [mainnet ID 4663](https://robinhood.com/us/en/support/articles/robinhood-chain-mainnet/). FolioDock checks ETH, [wrapped ETH and USDG](https://docs.robinhood.com/chain/contracts/) and looks up listed stock tokens even when the wallet holds no ETH. Under **Assets → Stocks**, recognized contracts use the [Robinhood registry and USD quotes](https://docs.robinhood.com/chain/stock-token-apis/). The estimate uses the bid/ask midpoint times the current shares per token. It can differ from a swap price.
 - **Tokens** use supported explorers, saved contracts, built-in contracts and the [CoinGecko token directory](https://docs.coingecko.com/reference/coins-list). On supported networks FolioDock batches balance checks with [Multicall3](https://github.com/mds1/multicall3). Discovery is bounded. Wallets without gas may only get common token checks on large networks. To see unpriced holdings, set **Minimum asset value (USD)** to `0`.
@@ -365,20 +376,26 @@ FolioDock checks **48 mainnets for native balances** without an API key. The [ne
 - **Native prices** depend on a current listing. FolioDock can use [CoinPaprika](https://api.coinpaprika.com/v1/tickers/go-gochain) for GoChain and [Data Network](https://api.coinpaprika.com/v1/tickers/ip-story) for the Story network. If a price is unavailable, as with Ubiq during testing, the balance can appear without a dollar value.
 
 <details>
-<summary>48 mainnets with verified public balance routes</summary>
+<summary>50 mainnets with verified public balance routes</summary>
 
-0G, Adi, Arbitrum, Arc, Astar, Avalanche C-Chain, BNB Chain, Base, Berachain, BitTorrent Chain, Bitlayer, Boba, Celo, Core, Cronos, Energy Web, Ethereum, Ethereum Classic, Etherlink, Fantom, Flare, GoChain, HyperEVM, Kaia, Linea, Lukso, Mantle, Metis, Monad, Neon EVM, OP Mainnet, Polygon, Robinhood Chain, Rootstock, SEI Network (EVM), Scroll, Shape, Somnia, Songbird, Sonic, Story, Syscoin, Telos, Ubiq, Unichain, Viction, Wanchain and ZKsync.
-
-</details>
-
-<details>
-<summary>21 catalog networks without a verified public balance route</summary>
-
-Akroma, Atheios, Blast, Callisto, DEXON, Ellaism, Ether1, EtherGem, Ethersocial, Expanse, High Performance Blockchain, MIX Blockchain, Moonbeam, Moonriver, Musicoin, POA, Pirl, Polygon zkEVM, REOSC, Thundercore and Velas EVM.
-
-These entries remain available in the address book. Some networks have retired or migrated. For others, the published endpoints were unreachable, stale or unable to return balances. Check **Manual tracking only** to record a position yourself. An indexer may have additional coverage.
+0G, Adi, Arbitrum, Arc, Astar, Avalanche C-Chain, BNB Chain, Base, Berachain, BitTorrent Chain, Bitlayer, Boba, Celo, Core, Cronos, Energy Web, Ether1 (Etho Protocol), Ethereum, Ethereum Classic, Etherlink, Expanse, Fantom, Flare, GoChain, HyperEVM, Kaia, Linea, Lukso, Mantle, Metis, Monad, Neon EVM, OP Mainnet, Polygon, Robinhood Chain, Rootstock, SEI Network (EVM), Scroll, Shape, Somnia, Songbird, Sonic, Story, Syscoin, Telos, Ubiq, Unichain, Viction, Wanchain and ZKsync.
 
 </details>
+
+#### Additional EVM networks
+
+Of the 21 networks that lacked a verified public route in v0.5.0, two now pass the public balance check. They are included in the 50 above.
+
+| Balance lookup | Networks | What to do |
+| --- | --- | --- |
+| Public, verified (2) | [Expanse](https://docs.expanse.tech/developer/accessing-contracts-and-transactions), [Ether1 (Etho Protocol)](https://docs.ethoprotocol.com/information/etho-explorer) | Select **Refresh balances**. ETHO had no recent price during testing. Use a minimum asset value of `0` to see unpriced balances. |
+| [RouteMesh](https://api.routeme.sh/chains) or [thirdweb](https://thirdweb.com/learn/guides/what-is-rpc-edge-and-how-do-i-use-it), unverified (3) | Velas EVM, ThunderCore, High Performance Blockchain | Add either provider under **API keys** to try a native balance lookup. |
+| thirdweb, unverified (8) | Akroma, Atheios, Ellaism, EtherGem, Ethersocial, MIX Blockchain, Musicoin, Pirl | Add a thirdweb Client ID to try a native balance lookup. |
+| Manual (8) | Blast, Callisto, DEXON, Moonbeam, Moonriver, POA, Polygon zkEVM, REOSC | Use **Manual tracking only**. No reliable current route was found for these original networks. Some have migrated or shut down. |
+
+**Keyed lookups are conditional.** The 11 additional networks have not been verified with live credentials. A listed network may have a stale or offline upstream. FolioDock checks the network ID and block time before sending the wallet address to a keyed provider. A failed check does not count as a zero balance.
+
+To try a provider, save its credentials under **API keys**, choose **Test saved keys**, then **Refresh balances**. The key test checks access on Ethereum. Check each wallet’s warnings and **API status** for the actual networks reached. For a previously manual wallet, choose the pencil beside its name and select **Enable automatic sync and keep manual positions** if offered. Check for duplicate manual positions after refreshing.
 
 ### Other coverage
 

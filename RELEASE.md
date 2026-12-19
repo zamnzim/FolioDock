@@ -1,16 +1,16 @@
-FolioDock 0.5.0 adds multiple portfolios and expands All EVM networks to 48 verified public mainnets, including Robinhood Chain.
+FolioDock 0.6.0 brings network filters, combined holdings and clearer 24-hour price changes.
 
-- Click the portfolio name to switch portfolios or create one. Wallets, exchange connections, API keys, settings, live prices and histories stay separate under one server password. Use the pencil beside the active portfolio to rename or delete it.
-- The demo disappears after the first successful unlock. Existing data opens in **My portfolio**.
-- All EVM networks checks for missing chains even after a successful indexer response. Robinhood Chain stock discovery also works with zero ETH. Stock values use the issuer's reference quotes and share multiplier.
-- Select **Refresh balances** after upgrading. Check the [coverage list](https://github.com/zamnzim/FolioDock/blob/v0.5.0/README.md#all-evm-networks) for the 21 catalog entries without verified public balance routes. Token, NFT and DeFi coverage depends on the chain and provider.
-- The [README](https://github.com/zamnzim/FolioDock/blob/v0.5.0/README.md) includes updated desktop and mobile screenshots, the portfolio switcher and the new lock screen.
+- Tokens and stocks show **24h %** in the table and asset details. The dollar columns show current prices and values. Portfolio-wide dollar P&L is still available on Overview.
+- Saved prices and public history fill missing daily token changes. A dash means there is no reliable comparison.
+- Click a combined holding to see the balances behind its network and exchange badges. Filter Overview, Assets or Wallets to one network. History by chain for All EVM wallets starts with new snapshots.
+- Expanse and Ether1 (Etho Protocol) bring public native balance coverage to 50 of 69 EVM networks. **API keys** now supports a RouteMesh RPC key and a thirdweb Client ID. Eleven additional networks have optional lookups that remain unverified with credentials. Eight require manual tracking. See the [network list and setup instructions](https://github.com/zamnzim/FolioDock/blob/v0.6.0/README.md#additional-evm-networks).
+- Select **Refresh balances** after upgrading. Set **Minimum asset value (USD)** to `0` if you want to see unpriced balances such as ETHO. Token, NFT and DeFi coverage varies by network.
 
 ### Upgrade
 
-Back up your volume before starting the new version. The encrypted file upgrades automatically. Restore that backup if you need to return to an earlier version.
+Back up your volume before starting the new version. Upgrades from versions before 0.5.0 move existing data into **My portfolio**. Restore that backup if you need to return to an earlier version.
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.5.0`.
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.6.0`.
 
 ### Install on a server
 

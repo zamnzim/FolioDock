@@ -45,9 +45,14 @@ const hosts: Record<string, string> = {
 }
 export function source(url: string) {
   const { hostname, pathname } = new URL(url)
+  if (hostname === 'lb.routeme.sh') return 'RouteMesh'
+  if (hostname.endsWith('.rpc.thirdweb.com') && pathname !== '/') return 'thirdweb'
   if (hostname === 'api.robinhood.com')
     return pathname.endsWith('/assets') ? 'Robinhood stock registry' : 'Robinhood stock prices'
   if (hostname === 'api.kraken.com') return pathname.includes('/private/') ? 'Kraken' : 'Kraken prices'
+  if (hostname === 'api.exchange.coinbase.com' && pathname.endsWith('/stats')) return 'Coinbase price history'
+  if (hostname === 'coins.llama.fi' && pathname.startsWith('/prices/historical/'))
+    return 'DefiLlama price history'
   if (hostname === 'api.exchange.coinbase.com' && pathname === '/products') return 'Coinbase Exchange markets'
   if (hostname === 'api.coinbase.com')
     return pathname.includes('/brokerage/accounts') ? 'Coinbase' : 'Coinbase prices'

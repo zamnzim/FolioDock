@@ -1,4 +1,5 @@
 import type { MarketCache } from './markets.ts'
+import { extraRpc } from '../shared/evm.ts'
 import { portfolio } from './portfolio.ts'
 import { tokenImage } from './tokens.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
@@ -76,9 +77,15 @@ function checkWallet(input: z.infer<typeof wallet>, state: State) {
   input.address = normalizeAddress(n.id, address, input.bitcoinType)
   for (const a of state.accounts) {
     if (a.exchange) continue
-    const overlap =
-      (a.network === 'evm' && evmNetworks.includes(n)) ||
-      (n.id === 'evm' && evmNetworks.some((c) => c.id === a.network))
+    const included = (id: string) => {
+      const candidate = network(id)
+      return (
+        !!candidate?.evm &&
+        !!candidate.chain &&
+        (evmNetworks.includes(candidate) || extraRpc(candidate.chain, Object.keys(state.keys)))
+      )
+    }
+    const overlap = (a.network === 'evm' && included(n.id)) || (n.id === 'evm' && included(a.network))
     if (
       (a.network === n.id || overlap) &&
       (n.evm ? a.address?.toLowerCase() === address.toLowerCase() : a.address === input.address)
@@ -87,7 +94,12 @@ function checkWallet(input: z.infer<typeof wallet>, state: State) {
   }
   return (
     !!input.manualOnly ||
-    (n.evm && n.id !== 'evm' && !evmNetworks.includes(n) && !state.keys.Zerion && !state.keys.Etherscan) ||
+    (n.evm &&
+      n.id !== 'evm' &&
+      !evmNetworks.includes(n) &&
+      !(n.chain && extraRpc(n.chain, Object.keys(state.keys))) &&
+      !state.keys.Zerion &&
+      !state.keys.Etherscan) ||
     (!n.chain && !nativeNetworks.includes(n.id) && !['evm', 'solana'].includes(n.id))
   )
 }
@@ -339,14 +351,25 @@ export async function makeApp(dir: string, password?: string) {
         return a
       }
       api.post('/accounts/rename', async (req) => {
-        const input = z.object({ id, name, validatorIds }).parse(req.body)
+        const input = z.object({ id, name, validatorIds, enableSync: z.boolean().optional() }).parse(req.body)
         const { edit, view, startSync, read } = current(req)
         edit((s) => {
           const a = find(s, input.id)
+          if (input.enableSync && a.manualOnly && a.address && network(a.network)?.evm) {
+            const stillManual = checkWallet(
+              { network: a.network, address: a.address, name: input.name },
+              { ...s, accounts: s.accounts.filter((x) => x.id !== a.id) },
+            )
+            if (stillManual) throw new InputError('Add a supported RPC key first.')
+            a.manualOnly = false
+          }
           a.name = input.name
           if (input.validatorIds) a.validatorIds = input.validatorIds
         })
-        if (input.validatorIds && !read().accounts.find((a) => a.id === input.id)?.manualOnly)
+        if (
+          (input.validatorIds || input.enableSync) &&
+          !read().accounts.find((a) => a.id === input.id)?.manualOnly
+        )
           startSync(input.id)
         return view()
       })

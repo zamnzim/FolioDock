@@ -1,8 +1,10 @@
 import { scopedUrl, useUI } from './context.ts'
-import { useState } from 'react'
+import type { Location } from '../shared/locations.ts'
+import type { Asset } from './format.ts'
+import { useState, type CSSProperties } from 'react'
 import Coinbase from '@web3icons/core/svgs/exchanges/background/coinbase.svg.js'
 import Kraken from '@web3icons/core/svgs/exchanges/background/kraken.svg.js'
-import { Layers, Wallet } from 'lucide-react'
+import { Layers, Wallet, ChevronDown, X } from 'lucide-react'
 import { network, networks } from '../shared/model.ts'
 
 declare const __ICON_PATHS__: Record<string, string>
@@ -136,5 +138,98 @@ export function Logo({
     >
       {label.slice(0, 2).toUpperCase()}
     </span>
+  )
+}
+
+export function LocationLogo({ item, size = 17 }: { item: Location; size?: number }) {
+  return <Logo id={item.id} chain={!item.exchange} size={size} />
+}
+export function SourceLogo({
+  id,
+  size = 36,
+  logo,
+  locations,
+  nft,
+  fallback,
+}: {
+  id: string
+  size?: number
+  logo?: string
+  locations: Location[]
+  nft?: boolean
+  fallback?: string
+}) {
+  const names = locations.map((item) => item.name).join(', ')
+  const diameter = Math.max(12, Math.round(size * 0.44))
+  const limit = locations.length > 4 ? 3 : 4
+  return (
+    <span
+      className="source-logo"
+      style={{ '--diameter': size + 'px', '--badge': diameter + 'px' } as CSSProperties}
+    >
+      <Logo id={id} size={size} logo={logo} nft={nft} fallback={fallback} />
+      <span className="badge-stack" title={names} aria-label={'Held on ' + names} role="img">
+        {locations.slice(0, limit).map((item) => (
+          <span key={item.id} data-network={item.id} title={item.name}>
+            <LocationLogo item={item} size={diameter} />
+          </span>
+        ))}
+        {locations.length > limit && <span className="badge-count">+{locations.length - limit}</span>}
+      </span>
+    </span>
+  )
+}
+export function AssetLogo({ asset, size }: { asset: Asset; size?: number }) {
+  return (
+    <SourceLogo
+      id={asset.symbol}
+      size={size}
+      logo={asset.logo}
+      locations={asset.locations}
+      nft={asset.assetClass === 'nft'}
+    />
+  )
+}
+export function NetworkSelect({
+  options,
+  selected,
+  choose,
+}: {
+  options: Location[]
+  selected: string
+  choose: (id: string) => void
+}) {
+  const current = options.find((item) => item.id === selected)
+  const chains = options.filter((n) => !n.exchange)
+  const exchanges = options.filter((n) => n.exchange)
+  const rows = (items: Location[]) =>
+    items.map((n) => (
+      <option value={n.id} key={n.id}>
+        {n.name}
+      </option>
+    ))
+  return (
+    <div className={'network-control' + (current ? ' filtered' : '')}>
+      <label className="network-select">
+        {current ? <LocationLogo item={current} size={17} /> : <Layers size={15} />}
+        <span>{current?.name ?? 'All networks'}</span>
+        <ChevronDown size={14} />
+        <select aria-label="Filter by network" value={selected} onChange={(e) => choose(e.target.value)}>
+          <option value="">All networks</option>
+          {chains.length > 0 && <optgroup label="Blockchains">{rows(chains)}</optgroup>}
+          {exchanges.length > 0 && <optgroup label="Exchanges">{rows(exchanges)}</optgroup>}
+        </select>
+      </label>
+      {current && (
+        <button
+          className="clear-network"
+          aria-label="Clear network filter"
+          title="All networks"
+          onClick={() => choose('')}
+        >
+          <X size={14} />
+        </button>
+      )}
+    </div>
   )
 }

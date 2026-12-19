@@ -1,6 +1,19 @@
+// Additional balance routes advertised by RouteMesh's chain and pricing catalogs.
+// A directory entry alone isn't proof that the upstream network is producing blocks.
+export const meshExtra = new Set([106, 108, 269])
+export const retiredEvm = new Set([99, 820, 1101, 1284, 1285, 81457])
+export function extraRpc(chain: number, keys: readonly string[]) {
+  return (
+    !retiredEvm.has(chain) &&
+    (keys.includes('thirdweb') || (keys.includes('RouteMesh') && meshExtra.has(chain)))
+  )
+}
+
 // Reviewed HTTPS mainnet RPCs from chainid.network and the respective chain
 // operators. The app never accepts provider URLs from remote data or users.
 export const publicEvm: Record<number, string[]> = {
+  2: ['node.expanse.tech', 'node.eggs.cool'],
+  1313114: ['rpc.ethoprotocol.com', '1313114.rpc.thirdweb.com'],
   1: ['ethereum-rpc.publicnode.com', 'ethereum.drpc.org', 'mainnet.gateway.tenderly.co'],
   8453: ['base-rpc.publicnode.com', 'mainnet.base.org', 'base.gateway.tenderly.co'],
   42161: ['arbitrum-one-rpc.publicnode.com', 'arb1.arbitrum.io/rpc', 'arbitrum.gateway.tenderly.co'],
@@ -58,6 +71,7 @@ export const scoutChains = new Set([
   42220, 42793, 59144, 534352, 245022934,
 ])
 export const blockscout: Record<number, string> = {
+  1313114: 'explorer.ethoprotocol.com',
   1: 'eth.blockscout.com',
   10: 'explorer.optimism.io',
   30: 'rootstock.blockscout.com',

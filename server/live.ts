@@ -32,6 +32,7 @@ export function livePrices(feeds: MarketCache) {
                 p.coinId ||
                 p.contract ||
                 p.chain === 'GoChain' ||
+                p.chain === 'Expanse' ||
                 p.chain === 'Coinbase' ||
                 p.chain === 'Kraken'
               )),

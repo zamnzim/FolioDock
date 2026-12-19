@@ -1,3 +1,4 @@
+import { locationOf } from '../shared/locations.ts'
 import { useEffect, useRef, useId, useState, type CSSProperties } from 'react'
 import {
   ArrowDownRight,
@@ -301,7 +302,7 @@ export function Balance({
   toggle: () => void
   section?: Section
 }) {
-  const { livePrices, data, route } = useUI()
+  const { livePrices, data, route, scope } = useUI()
   const [period, setPeriod] = useState(livePrices ? -1 : 2)
   const [samples, setSamples] = useState<Point[]>([])
   const liveChart = livePrices && period === -1
@@ -314,7 +315,7 @@ export function Balance({
   useEffect(() => {
     setPeriod((old) => (livePrices ? -1 : old === -1 ? 2 : old))
     setSamples([])
-  }, [livePrices, route, data.includeNfts, data.minimumUsd])
+  }, [livePrices, route, data.includeNfts, data.minimumUsd, scope])
   useEffect(() => {
     if (!livePrices || document.hidden) return
     const at = Date.now()
@@ -323,7 +324,7 @@ export function Balance({
       next.push({ at, balance: amount })
       return next
     })
-  }, [amount, data.pricesUpdated, livePrices, route, data.includeNfts, data.minimumUsd])
+  }, [amount, data.pricesUpdated, livePrices, route, data.includeNfts, data.minimumUsd, scope])
   const { delta, base, covered } = dailyPnL(ps)
   const points: Point[] = liveChart ? samples : []
   const end = history.at(-1)?.at ?? Date.now()
@@ -457,7 +458,7 @@ export function Allocation({
         mode === 'Account'
           ? a.name
           : mode === 'Network'
-            ? p.chain
+            ? locationOf(a, p).name
             : mode === 'Protocol'
               ? p.protocol || 'Wallet'
               : p.symbol

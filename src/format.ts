@@ -1,8 +1,9 @@
+import { locationsOf } from '../shared/locations.ts'
 import {
   dailyPnL,
   priceKey,
   positionKind,
-  assetKey,
+  holdingKey,
   day,
   sum,
   type Account,
@@ -20,7 +21,6 @@ export function money(x: number | null | undefined, compact = false) {
     notation: compact ? 'compact' : 'standard',
   })
 }
-export const signedMoney = (amount: number) => (amount > 0 ? '+' : '') + money(amount)
 export const quantity = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 8 })
 export const percent = (x: number, digits = 2) => Math.abs(x).toFixed(digits) + '%'
 export function ago(at?: number) {
@@ -57,7 +57,7 @@ export function assets(accounts: Account[], history: Snapshot[]) {
   for (const account of accounts)
     for (const p of account.positions) {
       if (positionKind(p) !== 'asset') continue
-      const k = assetKey(p)
+      const k = holdingKey(p)
       if (!groups.has(k)) groups.set(k, [])
       groups.get(k)!.push({ p, account })
     }
@@ -75,6 +75,7 @@ export function assets(accounts: Account[], history: Snapshot[]) {
       return {
         id,
         entries,
+        locations: locationsOf(entries),
         values,
         symbol: p.symbol,
         assetClass: p.assetClass ?? ('token' as const),
@@ -85,7 +86,8 @@ export function assets(accounts: Account[], history: Snapshot[]) {
         pnl24h: pnl.covered ? pnl.delta : null,
         name: p.name === p.symbol ? assetNames[p.symbol] || p.name : p.name,
         price: p.price,
-        change: p.change,
+        change: ps.length > 1 && pnl.covered && pnl.base > 0 ? (100 * pnl.delta) / pnl.base : p.change,
+        partialChange: pnl.covered > 0 && pnl.covered < ps.length,
         quantity: ps.reduce((s, p) => s + p.quantity, 0),
         value: ps.every((p) => p.price == null) ? null : sum(ps),
       }

@@ -60,7 +60,8 @@ const accounts: Account[] = [
     network: 'evm',
     warnings: [],
     positions: [
-      holding('ETH', 4.83, 'Ethereum'),
+      holding('ETH', 3.68, 'Ethereum'),
+      holding('ETH', 1.15, 'Base'),
       {
         id: 'eth-art-12',
         assetClass: 'nft',
@@ -241,6 +242,7 @@ export function demo(at = Date.now()) {
     delete point.components
     point.at = at - days * day
     for (const [i, a] of accounts.entries()) {
+      if (point.chains?.[a.id]) for (const v of Object.values(point.chains[a.id])) v[0] *= factor(days, i)
       point.values[a.id] *= factor(days, i)
       point.defi[a.id] *= factor(days, i)
       point.staking![a.id] *= factor(days, i)

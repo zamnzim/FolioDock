@@ -1,3 +1,4 @@
+import { keyedBalance } from './keyed-evm.ts'
 import { scoutPro } from './scout.ts'
 import { providers, type Provider } from '../shared/model.ts'
 import { monitor, checked, report } from './health.ts'
@@ -36,6 +37,9 @@ async function probe(id: Provider, k: Key) {
       return (
         (await rpc('https://mainnet.helius-rpc.com/?api-key=' + encoded, 'getBalance', [sol])).value != null
       )
+    case 'RouteMesh':
+    case 'thirdweb':
+      return Number.isFinite(await keyedBalance(id, 1, key, eth, new Map()))
     case 'Etherscan':
       return (
         (

@@ -9,6 +9,7 @@ import { contracts, mints, stocks, stockLogo } from './tokens.ts'
 import {
   network,
   evmNetworks,
+  networks,
   publicEvm,
   stripAddress,
   type Account,
@@ -20,7 +21,8 @@ import { coin, num, firstAvailable, ProviderError, request, rpc, type Keys } fro
 import { normalizeAddress } from './addresses.ts'
 import { discoverTokens } from './evm-discovery.ts'
 import type { MarketCache } from './market-cache.ts'
-import { blockscout, scoutChains } from '../shared/evm.ts'
+import { keyedBalance, keyedSources } from './keyed-evm.ts'
+import { blockscout, scoutChains, extraRpc } from '../shared/evm.ts'
 import { nativeBalance } from './explorers.ts'
 export { nativeBalance }
 const enc = encodeURIComponent
@@ -87,7 +89,7 @@ export async function zerion(n: Network, address: string, key: string) {
   return combinePools(legs)
 }
 
-async function evmCoin(n: Network, address: string, keys: Keys, warnings: string[]) {
+async function evmCoin(n: Network, address: string, keys: Keys, warnings: string[], cache: MarketCache) {
   if (!n.chain) throw new ProviderError('No EVM chain ID configured.')
   let raw: number | undefined
   if (keys.Etherscan) {
@@ -128,10 +130,15 @@ async function evmCoin(n: Network, address: string, keys: Keys, warnings: string
         const data = await request('https://' + explorer + '/api/v2/addresses/' + enc(address))
         return num(data.coin_balance)
       })
+    for (const provider of keyedSources(n.chain, keys))
+      readers.push(() => keyedBalance(provider, n.chain!, keys[provider]!.key, address, cache))
     raw = await firstAvailable(n.name, readers)
   }
   const balance = coin(n.symbol, raw / 1e18, n.name)
   if (n.chain === 1514) balance.coinId = 'story-2'
+  if (n.chain === 106) balance.coinId = 'velas'
+  if (n.chain === 108) balance.coinId = 'thunder-token'
+  if (n.chain === 1313114) balance.coinId = 'ether-1'
   return balance
 }
 
@@ -237,7 +244,11 @@ export async function evm(
       ? previous.filter((p) => !p.manual && p.protocol && p.protocol !== 'Beaconcha.in')
       : []
   if (stale.length) warnings.push('Showing previous protocol positions until the indexer recovers.')
-  const chains = all ? evmNetworks : [n]
+  const optional = all
+    ? networks.filter((c) => c.evm && c.chain && !publicEvm[c.chain] && extraRpc(c.chain, Object.keys(keys)))
+    : []
+  const chains = all ? [...evmNetworks, ...optional] : [n]
+  const unavailable: string[] = []
   const positions = [...(indexed ?? stale)]
   // An indexer can succeed without supporting every requested chain.
   // Merge on numeric network + contract, never on a token's symbol.
@@ -256,23 +267,31 @@ export async function evm(
     // may not serve every chain and cannot handle a burst of 48 calls.
     const direct = all ? { ...keys, Etherscan: undefined } : keys
     try {
-      const balance = await evmCoin(c, address, direct, warnings).catch((e) => {
-        if (all && keys.Etherscan) return evmCoin(c, address, keys, warnings)
+      const balance = await evmCoin(c, address, direct, warnings, cache).catch((e) => {
+        if (all && keys.Etherscan && publicEvm[c.chain!]) return evmCoin(c, address, keys, warnings, cache)
         throw e
       })
       loaded++
       return [balance]
     } catch {
       const old = previous.filter((p) => native(p, c))
-      warnings.push(c.name + ' could not be loaded.' + (old.length ? ' Showing previous balances.' : ''))
+      if (!old.length && optional.includes(c)) unavailable.push(c.name)
+      else warnings.push(c.name + ' could not be loaded.' + (old.length ? ' Showing previous balances.' : ''))
       return old
     }
   })
   positions.push(...results.flat())
+  if (unavailable.length)
+    warnings.push('No current native balance route for ' + unavailable.sort().join(', ') + '.')
 
   const tokens = await workers(chains, async (c) => {
     const chain = c.chain!
     const saved = previous.filter((p) => p.contract && onChain(p, c))
+    if (!publicEvm[chain] && all)
+      return saved.filter(
+        (p) =>
+          !positions.some((t) => onChain(t, c) && t.contract?.toLowerCase() === p.contract?.toLowerCase()),
+      )
     const held = positions.filter((p) => onChain(p, c))
     const active = held.some((p) => p.quantity !== 0) || saved.length > 0
     const existing = new Set(held.map((p) => p.contract?.toLowerCase()).filter(Boolean))

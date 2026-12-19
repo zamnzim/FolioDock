@@ -20,7 +20,7 @@ const { accounts, history } = structuredClone(demo(now))
 const sol = accounts.find((a) => a.id === 'solana')
 const bitcoin = accounts[0].positions[0]
 Object.assign(bitcoin, { market: 'Coinbase:BTC', priceSource: 'Coinbase' })
-// More than one stock makes both positive and negative dollar P&L visible.
+// Show a mix of 24-hour gains and losses.
 for (const [symbol, name, quantity, price, change] of [
   ['NVDAx', 'NVIDIA', 9.6, 189.22, 2.31],
   ['TSLAx', 'Tesla', 3.75, 395.12, -1.76],
@@ -111,6 +111,12 @@ try {
   await button('Close').click()
   await visit('assets', 1440, 900)
   await shot('assets', null, { fullPage: true })
+  await page
+    .locator('tbody tr')
+    .filter({ has: page.getByText('ETH', { exact: true }) })
+    .click()
+  await shot('asset-locations', 'dialog')
+  await button('Close').click()
   await page.getByRole('button', { name: /^Stocks/ }).click()
   await shot('stocks')
   await page.getByRole('button', { name: /^NFTs/ }).click()
@@ -124,6 +130,10 @@ try {
   await button('7D').click()
   await page.getByLabel('Group allocation by').selectOption('Network')
   await shot('wallet', null, { fullPage: true })
+  const networks = page.getByRole('combobox', { name: 'Filter by network' })
+  await networks.selectOption('base')
+  await shot('filtered-wallet', null, { fullPage: true })
+  await button('Clear network filter').click()
   await visit('account/coinbase')
   await button('3M').click()
   await shot('exchange', null, { fullPage: true })

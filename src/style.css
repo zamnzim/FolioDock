@@ -606,11 +606,6 @@ header {
 .big-number {
   font-variant-numeric: tabular-nums;
 }
-.stock-pnl {
-  display: block;
-  font-size: 11px;
-  margin-top: 2px;
-}
 .live-prices.streaming > span:first-child {
   box-shadow: 0 0 12px #39e5b552;
 }
@@ -2063,7 +2058,7 @@ code {
   .mover .row-between {
     gap: 3px;
   }
-  .mover .logo {
+  .mover .source-logo > .logo {
     height: 27px !important;
     width: 27px !important;
   }
@@ -2174,7 +2169,7 @@ code {
   .mover {
     padding: 10px;
   }
-  .mover .logo {
+  .mover .source-logo > .logo {
     width: 22px !important;
     height: 22px !important;
   }
@@ -2641,4 +2636,197 @@ code {
 }
 .lock-card code {
   overflow-wrap: anywhere;
+}
+
+.source-logo {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--diameter);
+  height: var(--diameter);
+  margin: 0 4px 3px 0;
+  isolation: isolate;
+}
+.badge-stack {
+  position: absolute;
+  display: flex;
+  right: -5px;
+  bottom: -4px;
+  pointer-events: auto;
+  filter: drop-shadow(0 1px 2px #0006);
+}
+.badge-stack > span {
+  display: grid;
+  width: var(--badge);
+  height: var(--badge);
+  border-radius: 50%;
+  align-items: center;
+  justify-items: center;
+  background: #161d29;
+  box-shadow: 0 0 0 1.6px var(--badge-edge, #10141c);
+}
+.badge-stack > span + span {
+  margin-left: calc(var(--badge) * -0.26);
+}
+.badge-count {
+  font-size: 9px;
+  font-weight: 660;
+  color: var(--text);
+}
+.badge-stack > span .logo {
+  background: #222a39;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: var(--badge);
+  max-height: var(--badge);
+}
+.source-heading {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 530;
+  margin-top: 4px;
+}
+.network-control,
+.network-select,
+.clear-network {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #c8cfdb;
+}
+.network-control {
+  flex: none;
+  background: #11151c;
+  border: 1px solid #282f3a;
+  border-radius: 11px;
+  margin-left: 9px;
+  height: 35px;
+  max-width: min(194px, 19vw);
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+.network-control.filtered {
+  border-color: #286158;
+  background: #122521;
+}
+.network-control.filtered .network-select {
+  color: var(--mint);
+}
+.network-control:hover {
+  border-color: #50616f;
+  background: #1a222a;
+}
+.network-control:focus-within {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+.network-select {
+  cursor: pointer;
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  gap: 7px;
+  padding: 0 11px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 520;
+  flex-direction: row;
+}
+.network-select > span:not(.logo) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.network-select > svg {
+  flex: none;
+  color: inherit;
+}
+.network-select select {
+  top: 0;
+  left: 0;
+  position: absolute;
+  cursor: pointer;
+  opacity: 0;
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-height: 0;
+}
+.clear-network {
+  padding: 0 8px;
+  line-height: 1;
+  border-left: 1px solid #36524a;
+  height: 20px;
+}
+.clear-network:hover {
+  color: var(--mint);
+}
+header .tools {
+  margin-left: auto;
+}
+.mobile-scope {
+  display: none;
+}
+@media (max-width: 1100px) {
+  header > .network-control {
+    display: none;
+  }
+  .mobile-scope:has(.network-control, .mobile-portfolio) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin: -4px auto 15px;
+  }
+  .mobile-scope .mobile-portfolio {
+    min-width: 0;
+    margin: 0;
+    align-self: center;
+  }
+  .mobile-scope .network-control {
+    height: 32px;
+    max-width: 55%;
+    margin-left: auto;
+  }
+  .mobile-scope .network-select {
+    font-size: 12px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .mobile-scope .mobile-portfolio b {
+    min-width: 0;
+  }
+}
+@media (max-width: 540px) {
+  .mover .source-logo {
+    --diameter: 27px !important;
+    --badge: 12px !important;
+    margin-right: 2px;
+  }
+  .mover .badge-stack {
+    right: -3px;
+    bottom: -4px;
+  }
+  .mover .badge-stack > span + span {
+    margin-left: -4px;
+  }
+  .mover .badge-stack > span {
+    box-shadow: 0 0 0 1px #10141c;
+  }
+  .mover .badge-count {
+    font-size: 8px;
+  }
+  .network-control .clear-network {
+    padding: 0 6px;
+  }
+}
+@media (max-width: 365px) {
+  .mover .source-logo {
+    --diameter: 22px !important;
+    --badge: 10px !important;
+  }
 }

@@ -1,4 +1,6 @@
-import { publicEvm, blockscout } from './evm.ts'
+import { chainId, locationOf } from './locations.ts'
+import { contracts } from './contracts.ts'
+import { publicEvm, blockscout, retiredEvm, meshExtra } from './evm.ts'
 export { publicEvm }
 import catalog from './networks.json' with { type: 'json' }
 
@@ -20,6 +22,8 @@ export const providers = [
   'OpenSea',
   'Monerium',
   'DefiLlama Pro',
+  'RouteMesh',
+  'thirdweb',
 ] as const
 export type Provider = (typeof providers)[number]
 export type Exchange = 'Coinbase' | 'Kraken'
@@ -114,8 +118,15 @@ export function coverage(id: string) {
     )
   if (id === 'robinhood')
     return 'ETH, USDG, wrapped ETH, listed tokens and Robinhood stock tokens on mainnet. Add Blockscout for indexed balances and NFTs.'
-  if (n?.evm && (!n.chain || !publicEvm[n.chain]))
-    return 'No verified live public RPC. This network is outside the automatic scan. Use manual positions or a supported indexer.'
+  if (n?.evm && (!n.chain || !publicEvm[n.chain])) {
+    if (!n.chain || retiredEvm.has(n.chain))
+      return 'No current public balance route. Track manually or use the network that received migrated assets.'
+    return (
+      'No verified public RPC. Add ' +
+      (meshExtra.has(n.chain) ? 'RouteMesh or ' : '') +
+      'a thirdweb client ID to try a native balance lookup. Only current blocks are accepted. Otherwise track manually.'
+    )
+  }
   if (n?.chain)
     return (
       'Zerion for indexed tokens and DeFi. ' +
@@ -215,7 +226,9 @@ export type Snapshot = {
   nfts?: Record<string, number>
   prices: Record<string, number>
   // Kept only in encrypted storage to revalue old charts when the minimum changes.
-  components?: Record<string, [number, number, boolean][]>
+  components?: Record<string, [number, number, boolean, string?][]>
+  // Only aggregate wallets need a separate history per network. Pairs hold the balance excluding NFTs, then the NFT total.
+  chains?: Record<string, Record<string, [number, number]>>
 }
 export type Health = Record<string, { checked: number; error?: string; success?: boolean }>
 export type Portfolio = {
@@ -262,7 +275,7 @@ export function assetTotals(accounts: Account[]) {
   for (const a of accounts)
     for (const p of a.positions) {
       if (positionKind(p) !== 'asset') continue
-      const key = assetKey(p)
+      const key = holdingKey(p)
       totals.set(key, (totals.get(key) ?? 0) + value(p))
     }
   return totals
@@ -279,10 +292,25 @@ export function snapshot(accounts: Account[], at = Date.now()): Snapshot {
     prices: Record<string, number> = Object.create(null)
   const totals = assetTotals(accounts)
   const components: NonNullable<Snapshot['components']> = {}
+  const chains: NonNullable<Snapshot['chains']> = {}
   for (const a of accounts) {
     components[a.id] = a.positions
       .filter((p) => positionKind(p) === 'asset' && p.price != null)
-      .map((p) => [value(p), totals.get(assetKey(p))!, p.assetClass === 'nft'])
+      .map((p) => {
+        const v = value(p),
+          total = totals.get(holdingKey(p))!,
+          nft = p.assetClass === 'nft'
+        return a.network === 'evm' ? [v, total, nft, locationOf(a, p).id] : [v, total, nft]
+      })
+    if (a.network === 'evm') {
+      const totals: Record<string, [number, number]> = Object.create(null)
+      for (const p of a.positions) {
+        const key = locationOf(a, p).id
+        const pair = (totals[key] ??= [0, 0])
+        pair[p.assetClass === 'nft' ? 1 : 0] += value(p)
+      }
+      chains[a.id] = totals
+    }
     values[a.id] = sum(a.positions.filter((p) => inTotal(p)))
     nfts[a.id] = sum(a.positions.filter((p) => !inTotal(p)))
     defi[a.id] = sum(a.positions.filter((p) => positionKind(p) === 'defi'))
@@ -295,7 +323,16 @@ export function snapshot(accounts: Account[], at = Date.now()): Snapshot {
       )
         prices[priceKey(p)] = p.price
   }
-  return { at, values, defi, staking, nfts, prices, components }
+  return {
+    at,
+    values,
+    defi,
+    staking,
+    nfts,
+    prices,
+    components,
+    ...(Object.keys(chains).length ? { chains } : {}),
+  }
 }
 export const robinhoodPriceSource = 'Robinhood stock reference'
 export const stockPriceSource = 'Jupiter stock reference'
@@ -309,6 +346,75 @@ export const isStockReference = (p: Pick<Position, 'priceSource'>) =>
 // The asset identity and already recorded portfolio totals stay unchanged.
 export function priceKey(p: Position) {
   return (isStockReference(p) ? 'reference:' : '') + assetKey(p)
+}
+
+// Group only by a verified deployment, a trusted coin ID or a network's native asset.
+// Keep price history per deployment, even when the table groups them together.
+const reviewed: Record<string, string> = {
+  USDC: 'usd-coin',
+  USDT: 'tether',
+  WETH: 'weth',
+  WBTC: 'wrapped-bitcoin',
+  DAI: 'dai',
+  VVV: 'venice-token',
+  GLMR: 'moonbeam',
+  MOVR: 'moonriver',
+  USDG: 'global-dollar',
+  cbBTC: 'coinbase-wrapped-btc',
+}
+const knownCoins = new Map<string, string>()
+for (const [id, items] of Object.entries(contracts))
+  for (const [contract, symbol] of items)
+    if (reviewed[symbol]) knownCoins.set(id + ':' + contract, reviewed[symbol])
+knownCoins.set('solana:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'usd-coin')
+knownCoins.set('solana:Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', 'tether')
+const nativeIds: Record<string, string> = {
+  ETH: 'ethereum',
+  BTC: 'bitcoin',
+  SOL: 'solana',
+  BNB: 'binancecoin',
+  POL: 'polygon-ecosystem-token',
+  AVAX: 'avalanche-2',
+  USDC: 'usd-coin',
+}
+export function verifiedCoin(p: Position) {
+  if (p.assetClass === 'nft' || p.assetClass === 'stock') return
+  const chain = chainId(p.chain)
+  if (p.contract && !/^0x(0{40}|e{40})$/i.test(p.contract)) {
+    const key =
+      p.chain.toLowerCase() === 'solana' ? 'solana:' + p.contract : chain + ':' + p.contract.toLowerCase()
+    return knownCoins.get(key) ?? p.coinId
+  }
+  if (p.coinId) return p.coinId
+  if ((p.chain === 'Coinbase' || p.chain === 'Kraken') && Object.hasOwn(nativeIds, p.symbol))
+    return nativeIds[p.symbol]
+  if (
+    Object.hasOwn(nativeIds, p.symbol) &&
+    networks.some(
+      (n) =>
+        (chain ? n.chain === chain : n.name.toLowerCase() === p.chain.toLowerCase()) && n.symbol === p.symbol,
+    )
+  )
+    return nativeIds[p.symbol]
+}
+export function holdingKey(p: Position) {
+  if (
+    p.assetClass === 'stock' &&
+    !p.manual &&
+    isStockReference(p) &&
+    p.priceSource?.endsWith(stockPriceSource)
+  )
+    return 'xstock:' + p.symbol
+  const coin = verifiedCoin(p)
+  if (coin) return 'cg:' + coin
+  if (
+    p.contract &&
+    p.assetClass !== 'stock' &&
+    p.assetClass !== 'nft' &&
+    /^0x[0-9a-f]{40}$/i.test(p.contract)
+  )
+    return (chainId(p.chain) ?? p.chain) + ':' + p.contract.toLowerCase()
+  return assetKey(p)
 }
 
 // Unverified on-chain assets must not inherit the price of a well-known ticker.

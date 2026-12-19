@@ -16,6 +16,7 @@ export type Modal =
   | { kind: 'asset'; asset: Asset }
   | { kind: 'add' | 'search' | 'workspace' | 'settings' | 'notices' | 'logout' }
 export type Workspace = {
+  scope: string
   data: Data
   livePrices: boolean
   demo: boolean
@@ -57,6 +58,16 @@ export async function request(path: string, body?: unknown, portfolioId?: string
   return data
 }
 export const keyInfo: Record<Provider, { detail: string; hint: string; url: string }> = {
+  RouteMesh: {
+    detail: 'Additional EVM balance routes',
+    hint: 'Enter a RouteMesh RPC key. Tries Velas, ThunderCore and High Performance Blockchain and backs up public mainnets. Coverage depends on recent blocks. Requests use provider credits.',
+    url: 'https://routeme.sh/',
+  },
+  thirdweb: {
+    detail: 'Additional EVM mainnets',
+    hint: 'Use a thirdweb client ID with RPC access. FolioDock checks the chain ID and recent blocks before requesting balances. Some older networks may remain unavailable.',
+    url: 'https://thirdweb.com/create-api-key',
+  },
   Coinbase: {
     detail: 'Advanced Trade balances',
     hint: 'Create a Coinbase App ECDSA key with View permission only. Paste the key name and the matching API private key.',

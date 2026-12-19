@@ -605,7 +605,12 @@ test('New quotes use Pro and CryptoCompare when available and skip public fallba
     ['DefiLlama Pro', 'CryptoCompare'],
   )
   assert.equal(sum(rows), 53100)
-  assert.ok(!calls.some((c) => c.url.host === 'coins.llama.fi'))
+  assert.ok(
+    !calls.some((c) => c.url.host === 'coins.llama.fi' && c.url.pathname.startsWith('/prices/current/')),
+  )
+  assert.ok(
+    calls.some((c) => c.url.host === 'coins.llama.fi' && c.url.pathname.startsWith('/prices/historical/')),
+  )
   assert.equal(
     calls.find((c) => c.url.host === 'min-api.cryptocompare.com')?.url.searchParams.get('fsyms'),
     'ETH',
