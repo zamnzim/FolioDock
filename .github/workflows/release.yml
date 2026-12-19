@@ -1,0 +1,80 @@
+name: Publish FolioDock
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:ui
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+          grep -F "foliodock:$version}" compose.yaml
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: Sign in to GitHub Container Registry
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and test the release
+        run: |
+          docker buildx create --name foliodock-builder --driver docker-container --use
+          docker buildx build --platform linux/amd64 --load -t "$IMAGE:$VERSION" .
+          docker compose up -d --wait --wait-timeout 90
+          curl --fail --retry 4 http://127.0.0.1:3000/api/health
+          docker compose down --volumes
+      - name: Publish the multi-platform image
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 --push \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --tag "$IMAGE:$VERSION" --tag "$IMAGE:latest" .
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+      - name: Export installable images for offline Docker hosts
+        run: |
+          set -o pipefail
+          for arch in amd64 arm64; do
+            file="foliodock-$VERSION-linux-$arch.tar.gz"
+            docker pull --platform "linux/$arch" "$IMAGE:$VERSION"
+            docker image save --platform "linux/$arch" "$IMAGE:$VERSION" | gzip -1 > "$file"
+            gzip --test "$file"
+          done
+          sha256sum foliodock-*.tar.gz compose.yaml > SHA256SUMS
+      - name: Publish GitHub release
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "FolioDock $VERSION" --notes-file RELEASE.md \
+            compose.yaml SHA256SUMS foliodock-*.tar.gz
+      - name: Sign out of the registry
+        if: always()
+        run: docker logout ghcr.io

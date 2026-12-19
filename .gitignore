@@ -1,0 +1,14 @@
+.DS_Store
+node_modules/
+dist/
+data/
+.env
+.env.*
+!.env.example
+*.log
+*.tar
+*.tar.gz
+playwright-report/
+test-results/
+
+foliodock-backup*/

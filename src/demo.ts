@@ -1,0 +1,189 @@
+import { day, snapshot, dailyPnL, type Account, type Position } from '../shared/model.ts'
+
+const market: Record<string, [string, number, number]> = {
+  BTC: ['Bitcoin', 96438.42, 1.62],
+  ETH: ['Ethereum', 3618.52, 3.46],
+  SOL: ['Solana', 184.32, 9.84],
+  USDC: ['USD Coin', 1, 0.01],
+  USDT: ['Tether', 1, -0.02],
+  LINK: ['Chainlink', 21.86, 7.32],
+  AVAX: ['Avalanche', 38.27, -6.48],
+  JUP: ['Jupiter', 1.16, 5.86],
+  ARB: ['Arbitrum', 1.07, -3.08],
+  UNI: ['Uniswap', 12.59, 2.22],
+  AAVE: ['Aave', 296.43, 4.38],
+  DOGE: ['Dogecoin', 0.3212, -2.18],
+  SUI: ['Sui', 4.21, 5.19],
+  XRP: ['XRP', 2.31, 3.54],
+  LDO: ['Lido DAO', 1.92, -2.38],
+  DOT: ['Polkadot', 7.12, 1.8],
+}
+function holding(
+  symbol: string,
+  quantity: number,
+  chain: string,
+  protocol?: string,
+  category?: string,
+  apy?: number,
+): Position {
+  const [name, price, change] = market[symbol]
+  return {
+    id: symbol + chain + protocol,
+    symbol,
+    quantity,
+    chain,
+    name,
+    price,
+    change,
+    protocol,
+    category,
+    apy,
+  }
+}
+const accounts: Account[] = [
+  {
+    id: 'ledger',
+    name: 'Ledger Nano X',
+    address: 'bc1q••••••••••••••••••••••••••••••••7r5t',
+    network: 'bitcoin',
+    warnings: [],
+    positions: [holding('BTC', 0.432, 'Bitcoin')],
+  },
+  {
+    id: 'ethereum',
+    name: 'Main wallet',
+    address: '0xA08E••••••••••••••••••••••••••••••7D21',
+    network: 'evm',
+    warnings: [],
+    positions: [
+      holding('ETH', 4.83, 'Ethereum'),
+      holding('LINK', 106, 'Ethereum'),
+      holding('UNI', 75, 'Ethereum'),
+      holding('ARB', 860, 'Arbitrum'),
+      holding('ETH', 2.45, 'Ethereum', 'Lido', 'Staking', 3.62),
+      holding('USDC', 6450, 'Base', 'Aave', 'Lending', 5.84),
+      holding('AAVE', 4.57, 'Ethereum'),
+      holding('ETH', 0.87, 'Arbitrum', 'Uniswap', 'Liquidity', 14.28),
+      holding('LDO', 280, 'Ethereum'),
+    ],
+  },
+  {
+    id: 'solana',
+    name: 'Phantom',
+    network: 'solana',
+    address: '8hs3pJL•••••••••••••••••••••••••••••w9zj',
+    warnings: [],
+    positions: [
+      holding('SOL', 65.42, 'Solana'),
+      holding('USDC', 3226.85, 'Solana'),
+      holding('JUP', 1680, 'Solana'),
+      holding('SOL', 22, 'Solana', 'Jupiter', 'Lending', 6.15),
+    ],
+  },
+  {
+    id: 'coinbase',
+    name: 'Coinbase',
+    network: 'Coinbase',
+    exchange: 'Coinbase',
+    warnings: [],
+    positions: [
+      holding('BTC', 0.093, 'Coinbase'),
+      holding('ETH', 1.42, 'Coinbase'),
+      holding('AVAX', 68.94, 'Coinbase'),
+      holding('XRP', 485, 'Coinbase'),
+      holding('DOGE', 1950, 'Coinbase'),
+    ],
+  },
+  {
+    id: 'kraken',
+    name: 'Kraken',
+    network: 'Kraken',
+    exchange: 'Kraken',
+    warnings: [],
+    positions: [
+      holding('ETH', 0.74, 'Kraken'),
+      holding('SOL', 12.8, 'Kraken'),
+      holding('SUI', 278, 'Kraken'),
+      holding('USDT', 2300, 'Kraken'),
+      holding('DOT', 120, 'Kraken'),
+    ],
+  },
+]
+const sumPoint = snapshot(accounts)
+const trend = [
+  0, 0.105, 0.06, 0.16, 0.135, 0.085, 0.22, 0.38, 0.41, 0.34, 0.32, 0.16, 0.25, 0.24, 0.21, 0.38, 0.56, 0.49,
+  0.54, 0.71, 0.75, 0.59, 0.67, 0.61, 0.535, 0.34, 0.39, 0.305, 0.46, 0.45, 0.52, 0.47, 0.58, 0.74, 0.68,
+  0.93, 0.92, 0.84, 0.94, 0.88, 0.795, 0.63, 0.73, 0.745, 0.91, 0.88, 1.05, 1.025, 0.93, 1,
+]
+function random(seed: number) {
+  const x = Math.sin(seed * 123.412 + 414.729) * 1459.291
+  return x - Math.floor(x)
+}
+function curve(i: number) {
+  const t = i * (trend.length - 1),
+    j = Math.floor(t)
+  return trend[j] + ((trend[j + 1] ?? 1) - trend[j]) * (t - j)
+}
+function factor(days: number, index: number) {
+  const a = accounts[index],
+    v = sumPoint.values[a.id]
+  const r = 1 - dailyPnL(a.positions).delta / v
+  const wave = (x: number) => Math.sin((index + 1) * x) * 0.042 + Math.sin(x * 3.54 + index * 3) * 0.03
+  const rand = (x: number) => random(x + index * 23) - 0.5
+  if (days < 1)
+    return (
+      1 +
+      (1 - r) * (curve(1 - days) - 1) +
+      days * (1 - days) * (0.02 * Math.sin(days * 44 + index) + 0.032 * rand(days))
+    )
+  if (days === 1) return r
+  if (days <= 30) {
+    const t = (30 - days) / 29
+    return (
+      0.863 +
+      (r - 0.863) * curve(t) +
+      Math.sin(t * Math.PI) * (wave(days / 5) * 0.26 + 0.013 * rand(days)) +
+      0.008 * (random(days) - 0.5)
+    )
+  }
+  return (
+    0.863 - (days - 30) * 0.00086 + wave((days - 30) / 20) + Math.cos(days / 8) * 0.034 + 0.038 * rand(days)
+  )
+}
+export function demo(at = Date.now()) {
+  const history = []
+  const times = [
+    ...Array.from({ length: 370 }, (_, i) => 400 - i),
+    ...Array.from({ length: 232 }, (_, i) => 30 - i / 8),
+    ...Array.from({ length: 145 }, (_, i) => 1 - i / 144),
+  ]
+  for (const days of times) {
+    const point = structuredClone(sumPoint)
+    point.at = at - days * day
+    for (const [i, a] of accounts.entries()) {
+      point.values[a.id] *= factor(days, i)
+      point.defi[a.id] *= factor(days, i)
+    }
+    if (days <= 1)
+      for (const [i, [k, v]] of Object.entries(point.prices).entries()) {
+        const change = market[k.slice(7)][2]
+        const x = 1 - days
+        const w =
+          Math.sin(13 * x + i * 3.3) * 0.17 +
+          Math.sin(26 * x + i * 11) * 0.12 +
+          Math.sin(48 * x + i) * 0.07 +
+          (0.5 - random(days + i * 17)) * 0.26
+        point.prices[k] =
+          (v * (1 + (change / 100) * (curve(x) - 1 + Math.sin(Math.PI * x) * w))) /
+          (1 - ((change / 100) ** 2 / (1 + change / 100)) * days)
+      }
+    history.push(point)
+  }
+  return {
+    accounts: accounts.map((a) => ({ ...a, updated: at })),
+    history,
+    keys: [],
+    interval: 30,
+    busy: false,
+  }
+}

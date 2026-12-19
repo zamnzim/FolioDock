@@ -1,0 +1,880 @@
+import { useState, useRef, useEffect, type FormEvent, type ReactNode } from 'react'
+import {
+  ArrowUpRight,
+  ChevronRight,
+  TriangleAlert,
+  Trash2,
+  KeyRound,
+  Wallet,
+  Landmark,
+  LockKeyhole,
+  UserRound,
+  Check,
+  ShieldCheck,
+  LogOut,
+  Search,
+  X,
+  Plus,
+  ChevronsUpDown,
+} from 'lucide-react'
+import {
+  type Provider,
+  type Exchange,
+  type Account,
+  type Position,
+  providers,
+  networks,
+  coverage,
+  network,
+  stripAddress,
+  value,
+} from '../shared/model.ts'
+import { useUI, keyInfo, type Modal } from './context.ts'
+import { Logo } from './icons.tsx'
+import { ago, assets, money, quantity } from './format.ts'
+import { AccountIcon } from './portfolio.tsx'
+import { Change, Sparkline } from './charts.tsx'
+
+function KeyIcon({ id }: { id: Provider }) {
+  if (id === 'Coinbase' || id === 'Kraken') return <Logo id={id} size={40} />
+  const colors = {
+    Helius: '#ff8750',
+    Zerion: '#619aff',
+    Etherscan: '#a7b5ff',
+    CoinGecko: '#aded58',
+    DeBank: '#ff795e',
+    Vybe: '#dd90fc',
+    Blockchair: '#facf65',
+  }
+  const color = colors[id]
+  return (
+    <span className="key-icon" style={{ background: color + '1c', color }}>
+      {id[0]}
+    </span>
+  )
+}
+
+export function KeysPage() {
+  const { data, open } = useUI()
+  return (
+    <>
+      <div className="management-intro">
+        <p>
+          Keys are encrypted on this server. Give exchanges read-only access and keep trading and withdrawals
+          disabled.
+        </p>
+      </div>
+      {['Exchanges', 'Wallets & market data'].map((section, i) => (
+        <section className="panel integrations" key={section}>
+          <h2>{section}</h2>
+          {providers
+            .filter((_, idx) => (i ? idx >= 2 : idx < 2))
+            .map((id) => {
+              const saved = data.keys.includes(id)
+              return (
+                <div key={id} className="integration row-between">
+                  <div className="identity">
+                    <KeyIcon id={id} />
+                    <div>
+                      <h3>{id}</h3>
+                      <small>{keyInfo[id].detail}</small>
+                    </div>
+                  </div>
+                  <div className="actions">
+                    {saved && (
+                      <small className="up">
+                        <Check size={14} /> Saved
+                      </small>
+                    )}
+                    <button className="secondary" onClick={() => open({ kind: 'key', provider: id }, true)}>
+                      {saved ? (
+                        'Replace'
+                      ) : (
+                        <>
+                          <Plus /> Add key
+                        </>
+                      )}
+                    </button>
+                    {saved && (
+                      <button
+                        className="icon"
+                        title={'Remove ' + id}
+                        onClick={() => open({ kind: 'removeKey', provider: id })}
+                      >
+                        <Trash2 />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+        </section>
+      ))}
+    </>
+  )
+}
+
+function useForm() {
+  const { save, open } = useUI()
+  const [pending, setPending] = useState(false),
+    [error, setError] = useState('')
+  async function submit(path: string, body: unknown, after?: (accounts: Account[]) => void, msg?: string) {
+    setPending(true)
+    setError('')
+    try {
+      const next = await save(path, body, msg)
+      if (after) after(next.accounts)
+      else open(null)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setPending(false)
+    }
+  }
+  function form(action: (form: FormData) => void) {
+    return (e: FormEvent<HTMLFormElement>) => {
+      e.preventDefault()
+      if (!pending) action(new FormData(e.currentTarget))
+    }
+  }
+  function button(label: string, danger = false) {
+    return (
+      <>
+        {error && (
+          <p role="alert" className="down">
+            {error}
+          </p>
+        )}
+        <button className={danger ? 'danger primary' : 'primary full'} disabled={pending}>
+          {pending ? 'Please wait…' : label}
+        </button>
+      </>
+    )
+  }
+  return { submit, form, button }
+}
+function Row({
+  icon,
+  title,
+  subtitle,
+  onClick,
+  active = false,
+}: {
+  icon: ReactNode
+  title: string
+  subtitle?: string
+  onClick: () => void
+  active?: boolean
+}) {
+  return (
+    <button type="button" className="option" onClick={onClick}>
+      <span className="option-icon">{icon}</span>
+      <span>
+        <b>{title}</b>
+        {subtitle && <small>{subtitle}</small>}
+      </span>
+      {active ? <Check className="up" /> : <ChevronRight />}
+    </button>
+  )
+}
+
+function AddWallet() {
+  const { submit, form, button } = useForm()
+  const { go, open } = useUI()
+  const [id, setId] = useState('evm')
+  const [filter, setFilter] = useState('')
+  const [choosing, choose] = useState(false)
+  const recommended = [
+    'evm',
+    'solana',
+    'bitcoin',
+    'ethereum',
+    'base',
+    'arbitrum',
+    'polygon',
+    'ripple',
+    'other',
+  ]
+  const chosen = network(id)!
+  const list = [
+    ...recommended.map((id) => network(id)!),
+    ...networks.filter((n) => !recommended.includes(n.id)),
+  ]
+  return (
+    <form
+      onSubmit={form((f) =>
+        submit(
+          'wallets',
+          { name: f.get('name'), address: f.get('address'), network: id, manualOnly: f.has('manual') },
+          (accounts) => {
+            open(null)
+            go('account/' + accounts.at(-1)!.id)
+          },
+          'Wallet added',
+        ),
+      )}
+    >
+      {choosing ? (
+        <>
+          <label>
+            Find a network
+            <input
+              autoFocus
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Name, ticker or chain ID"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault()
+              }}
+            />
+          </label>
+          <div className="results">
+            {list
+              .filter((n) =>
+                (n.name + ' ' + n.symbol + ' ' + (n.chain ?? ''))
+                  .toLowerCase()
+                  .includes(filter.toLowerCase()),
+              )
+              .map((n) => (
+                <Row
+                  icon={<Logo id={n.symbol || '+'} size={28} />}
+                  key={n.id}
+                  title={n.name}
+                  subtitle={n.symbol}
+                  active={n.id === id}
+                  onClick={() => {
+                    setId(n.id)
+                    choose(false)
+                    setFilter('')
+                  }}
+                />
+              ))}
+          </div>
+          <button type="button" className="secondary" onClick={() => choose(false)}>
+            Back
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="field">
+            Network
+            <button type="button" className="select-network" onClick={() => choose(true)}>
+              <Logo id={chosen.symbol || '+'} size={24} />
+              {chosen.name}
+              <ChevronsUpDown size={16} />
+            </button>
+          </div>
+          <p className="hint">{coverage(id)}</p>
+          <label>
+            Wallet name
+            <input name="name" placeholder="e.g. Ledger Nano X" maxLength={60} required />
+          </label>
+          <label>
+            Public address
+            <input
+              name="address"
+              placeholder={chosen.evm ? '0x…' : 'Paste public address'}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={256}
+              required
+            />
+          </label>
+          <label className="check">
+            <input type="checkbox" name="manual" /> Manual tracking only
+          </label>
+          <p className="hint">
+            Synced addresses are sent to network providers. Never enter a recovery phrase or wallet private
+            key.
+          </p>
+          {button('Add wallet')}
+        </>
+      )}
+    </form>
+  )
+}
+
+function AddExchange({ initial }: { initial?: Exchange }) {
+  const { data, open, go } = useUI()
+  const { form, submit, button } = useForm()
+  const [exchange, set] = useState(initial)
+  if (!exchange)
+    return (
+      <div className="options">
+        {(['Coinbase', 'Kraken'] as const).map((e) => (
+          <Row
+            key={e}
+            title={e}
+            subtitle={
+              data.accounts.some((a) => a.exchange === e)
+                ? 'View connected account'
+                : data.keys.includes(e)
+                  ? 'API key saved'
+                  : 'Set up read-only access'
+            }
+            icon={<Logo id={e} />}
+            onClick={() => {
+              const a = data.accounts.find((a) => a.exchange === e)
+              if (a) {
+                open(null)
+                go('account/' + a.id)
+              } else if (data.keys.includes(e)) set(e)
+              else open({ kind: 'key', provider: e, connect: true })
+            }}
+          />
+        ))}
+      </div>
+    )
+  return (
+    <form
+      onSubmit={form((f) =>
+        submit(
+          'exchanges',
+          { exchange, name: f.get('name') },
+          (accounts) => {
+            open(null)
+            go('account/' + accounts.at(-1)!.id)
+          },
+          'Exchange added',
+        ),
+      )}
+    >
+      <div className="identity">
+        <Logo id={exchange} />
+        <h3>{exchange}</h3>
+      </div>
+      <label>
+        Account name
+        <input name="name" required maxLength={60} defaultValue={exchange} />
+      </label>
+      <p>
+        FolioDock will fetch balances with the saved {exchange} API key. Review sync status on the account
+        page.
+      </p>
+      {button('Connect ' + exchange)}
+    </form>
+  )
+}
+
+function KeyForm({ provider, connect }: { provider: Provider; connect?: boolean }) {
+  const { open } = useUI()
+  const { submit, form, button } = useForm()
+  const info = keyInfo[provider]
+  return (
+    <form
+      autoComplete="off"
+      onSubmit={form((f) =>
+        submit(
+          'keys',
+          { provider, key: f.get('key'), secret: f.get('secret') || undefined },
+          () => open(connect ? { kind: 'exchange', exchange: provider as Exchange } : null),
+          'Key saved',
+        ),
+      )}
+    >
+      <p>{info.hint}</p>
+      <a className="inline-link" href={info.url} target="_blank" rel="noreferrer">
+        Open {provider} <ArrowUpRight size={16} />
+      </a>
+      <label>
+        {provider === 'Coinbase' ? 'API key name' : 'API key'}
+        <input
+          required
+          name="key"
+          autoComplete="new-password"
+          type={provider === 'Coinbase' ? 'text' : 'password'}
+          placeholder={provider === 'Coinbase' ? 'organizations/…/apiKeys/…' : 'Paste your API key'}
+        />
+      </label>
+      {provider === 'Coinbase' && (
+        <label>
+          API private key (PEM)
+          <textarea
+            name="secret"
+            required
+            autoComplete="off"
+            placeholder="-----BEGIN EC PRIVATE KEY-----"
+            spellCheck={false}
+            rows={4}
+          />
+        </label>
+      )}
+      {provider === 'Kraken' && (
+        <label>
+          API secret
+          <input
+            required
+            type="password"
+            name="secret"
+            autoComplete="new-password"
+            placeholder="Paste your private API key"
+          />
+        </label>
+      )}
+      <p className="hint">
+        <ShieldCheck size={15} /> Encrypted locally. Saving replaces the existing key. Credentials are checked
+        when an account syncs.
+      </p>
+      {button(connect ? 'Save and continue' : 'Save key')}
+    </form>
+  )
+}
+
+function Manual({ a, p }: { a: Account; p?: Position }) {
+  const { form, button, submit } = useForm()
+  const [defi, set] = useState(!!p?.protocol)
+  const [remove, confirm] = useState(false)
+  return (
+    <form
+      onSubmit={form((f) =>
+        remove
+          ? submit('positions/remove', { account: a.id, id: p!.id }, undefined, 'Position removed')
+          : submit(
+              'positions',
+              {
+                account: a.id,
+                id: p?.id,
+                symbol: f.get('symbol'),
+                quantity: Number(f.get('quantity')),
+                price: Number(f.get('price')),
+                protocol: f.get('protocol') || undefined,
+                category: f.get('category') || undefined,
+                apy: f.get('apy') ? Number(f.get('apy')) : undefined,
+              },
+              undefined,
+              'Position saved',
+            ),
+      )}
+    >
+      {remove ? (
+        <p>
+          Remove {p!.symbol} from {a.name}?
+        </p>
+      ) : (
+        <>
+          <p>Manual values stay fixed until you edit them. Only add holdings missing from your sync.</p>
+          <label>
+            Type
+            <select value={defi ? 'defi' : 'asset'} onChange={(e) => set(e.target.value === 'defi')}>
+              <option value="asset">Coin or token</option>
+              <option value="defi">DeFi position</option>
+            </select>
+          </label>
+          <label>
+            Asset or pair
+            <input name="symbol" required defaultValue={p?.symbol} placeholder="e.g. ETH" maxLength={32} />
+          </label>
+          {defi && (
+            <div className="fields">
+              <label>
+                Protocol
+                <input name="protocol" placeholder="e.g. Aave" required defaultValue={p?.protocol} />
+              </label>
+              <label>
+                Strategy
+                <input name="category" defaultValue={p?.category} placeholder="Lending" />
+              </label>
+            </div>
+          )}
+          <div className="fields">
+            <label>
+              Quantity
+              <input type="number" step="any" name="quantity" defaultValue={p?.quantity ?? 1} required />
+            </label>
+            <label>
+              Unit price (USD)
+              <input type="number" step="any" min={0} name="price" defaultValue={p?.price ?? ''} required />
+            </label>
+          </div>
+          {defi && (
+            <label>
+              APY (%) · optional
+              <input type="number" step="any" name="apy" defaultValue={p?.apy} />
+            </label>
+          )}
+          <p className="hint">Use a negative quantity for debt.</p>
+        </>
+      )}
+      {button(remove ? 'Confirm removal' : 'Save position', remove)}
+      {p && !remove && (
+        <button className="bare down" type="button" onClick={() => confirm(true)}>
+          Remove position
+        </button>
+      )}
+    </form>
+  )
+}
+function Finder() {
+  const [q, set] = useState('')
+  const { data, go, open, hidden } = useUI()
+  const matches = (s: string) => s.toLowerCase().includes(q.toLowerCase().trim())
+  const accounts = data.accounts.filter((a) => matches(a.name + ' ' + (a.address ?? a.network)))
+  const tokens = assets(data.accounts, data.history).filter((a) => matches(a.name + ' ' + a.symbol))
+  return (
+    <div className="options">
+      <label className="search-field">
+        <Search />
+        <input
+          autoFocus
+          value={q}
+          onChange={(e) => set(e.target.value)}
+          placeholder="Search assets and accounts"
+        />
+      </label>
+      <div className="results">
+        {accounts.map((a) => (
+          <Row
+            key={a.id}
+            title={a.name}
+            subtitle={a.address ? stripAddress(a.address) : a.exchange}
+            icon={<AccountIcon a={a} />}
+            onClick={() => go('account/' + a.id)}
+          />
+        ))}
+        {tokens.map((a) => (
+          <Row
+            key={a.id}
+            title={a.name}
+            icon={<Logo id={a.symbol} />}
+            subtitle={a.symbol + (hidden ? '' : ' · ' + money(a.value))}
+            onClick={() => open({ kind: 'asset', asset: a })}
+          />
+        ))}
+        {!accounts.length && !tokens.length && <p>No matches found.</p>}
+      </div>
+    </div>
+  )
+}
+function Content({ m }: { m: Modal }) {
+  const { submit, form, button } = useForm()
+  const { demo, open, data, go, hidden } = useUI()
+  switch (m.kind) {
+    case 'login':
+      return (
+        <form
+          onSubmit={form((f) =>
+            submit(
+              'login',
+              { password: f.get('password') },
+              () => {
+                if (location.hash.startsWith('#account/')) go('overview')
+                open(m.next ?? null)
+              },
+              'Portfolio unlocked',
+            ),
+          )}
+        >
+          <p>Sign in to your private portfolio. The demo is separate from your wallets and keys.</p>
+          <label>
+            Server password
+            <input
+              type="password"
+              autoComplete="current-password"
+              name="password"
+              placeholder="Enter password"
+              autoFocus
+              required
+            />
+          </label>
+          <details>
+            <summary>Where is my password?</summary>
+            <p>Use your configured password or get the generated one on your Docker host.</p>
+            <code>docker compose exec foliodock cat /data/access-code</code>
+            <p>For local development, see data/access-code.</p>
+          </details>
+          {button('Unlock portfolio')}
+        </form>
+      )
+    case 'logout':
+      return (
+        <form onSubmit={form(() => submit('logout', {}, () => go('overview')))}>
+          <p>Lock your portfolio and return to sample data on this device.</p>
+          {button('Lock portfolio')}
+        </form>
+      )
+    case 'settings':
+      return (
+        <form
+          onSubmit={form((f) =>
+            submit('settings', { interval: Number(f.get('interval')) }, undefined, 'Settings saved'),
+          )}
+        >
+          <label>
+            Automatic refresh
+            <select name="interval" defaultValue={data.interval}>
+              {[0, 5, 15, 30, 60, 240].map((n) => (
+                <option value={n} key={n}>
+                  {n ? 'Every ' + n + ' minutes' : 'Manual only'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>
+            New snapshots build your balance history. Frequent refreshes may use more provider credits. Values
+            are shown in USD.
+          </p>
+          {demo ? (
+            <button className="primary" type="button" onClick={() => open(m, true)}>
+              Unlock to edit
+            </button>
+          ) : (
+            button('Save settings')
+          )}
+          <a
+            className="inline-link"
+            href="https://github.com/zamnzim/FolioDock#readme"
+            target="_blank"
+            rel="noreferrer"
+          >
+            FolioDock setup guide <ArrowUpRight size={16} />
+          </a>
+        </form>
+      )
+    case 'workspace':
+      return (
+        <div className="options">
+          {demo ? (
+            <>
+              <Row
+                title="My portfolio"
+                subtitle="Unlock your wallets and API keys"
+                icon={<LockKeyhole />}
+                onClick={() => open({ kind: 'login' })}
+              />
+              <Row
+                title="Demo portfolio"
+                subtitle="Explore with sample data"
+                icon={<UserRound />}
+                active
+                onClick={() => open(null)}
+              />
+            </>
+          ) : (
+            <>
+              <Row
+                title="My portfolio"
+                subtitle="Private workspace"
+                icon={<UserRound />}
+                active
+                onClick={() => open(null)}
+              />
+              <Row title="Lock portfolio" icon={<LogOut />} onClick={() => open({ kind: 'logout' })} />
+            </>
+          )}
+        </div>
+      )
+    case 'add':
+      return (
+        <div className="options">
+          <Row
+            title="Add wallet"
+            subtitle="Track a public address"
+            icon={<Wallet />}
+            onClick={() => open({ kind: 'wallet' }, true)}
+          />
+          <Row
+            title="Connect exchange"
+            subtitle="Coinbase or Kraken"
+            icon={<Landmark />}
+            onClick={() => open({ kind: 'exchange' }, true)}
+          />
+          <Row
+            title="Manage API keys"
+            subtitle="Set up your data providers"
+            icon={<KeyRound />}
+            onClick={() => go('keys')}
+          />
+        </div>
+      )
+    case 'wallet':
+      return <AddWallet />
+    case 'exchange':
+      return <AddExchange initial={m.exchange} />
+    case 'key':
+      return <KeyForm provider={m.provider} connect={m.connect} />
+    case 'removeKey':
+      return (
+        <form
+          onSubmit={form(() => submit('keys/remove', { provider: m.provider }, undefined, 'Key removed'))}
+        >
+          <p>
+            Remove your {m.provider} key from this server? Any accounts using this key may stop syncing. This
+            doesn’t revoke the key at {m.provider}.
+          </p>
+          {button('Remove key', true)}
+        </form>
+      )
+    case 'remove':
+      return (
+        <form
+          onSubmit={form(() =>
+            submit(
+              'accounts/remove',
+              { id: m.account.id },
+              () => go(m.account.exchange ? 'exchanges' : 'wallets'),
+              'Account removed',
+            ),
+          )}
+        >
+          <p>
+            Remove {m.account.name}, its manual positions and balance history from FolioDock? Saved API keys
+            and funds are unaffected.
+          </p>
+          {button('Remove account', true)}
+        </form>
+      )
+    case 'rename':
+      return (
+        <form
+          onSubmit={form((f) =>
+            submit(
+              'accounts/rename',
+              { id: m.account.id, name: f.get('name') },
+              undefined,
+              'Account renamed',
+            ),
+          )}
+        >
+          <label>
+            Account name
+            <input name="name" required defaultValue={m.account.name} maxLength={60} />
+          </label>
+          {button('Save changes')}
+        </form>
+      )
+    case 'holding':
+      return <Manual a={m.account} p={m.position} />
+    case 'asset': {
+      const a = m.asset
+      return (
+        <div className="options">
+          <div className="identity">
+            <Logo id={a.symbol} size={44} />
+            <div>
+              <h2>{money(a.price)}</h2>
+              <small>{a.symbol} · USD</small>
+            </div>
+            <Change n={a.change} pill />
+          </div>
+          <Sparkline values={a.values} positive={(a.change ?? 0) >= 0} />
+          <div className="row-between">
+            <span>
+              {hidden ? '••••' : quantity(a.quantity)} {a.symbol}
+            </span>
+            <b>{hidden ? '••••' : money(a.value)}</b>
+          </div>
+          {a.entries.map(({ p, account }, i) => (
+            <Row
+              key={i}
+              title={account.name}
+              subtitle={
+                p.chain + ' · ' + (hidden ? '••••' : quantity(p.quantity)) + (p.manual ? ' · Manual' : '')
+              }
+              icon={<AccountIcon a={account} />}
+              onClick={() =>
+                p.manual ? open({ kind: 'holding', account, position: p }) : go('account/' + account.id)
+              }
+            />
+          ))}
+          {a.entries[0]?.p.contract && <code>{a.entries[0].p.contract}</code>}
+        </div>
+      )
+    }
+    case 'position': {
+      const { position: p, account: a } = m
+      return (
+        <div className="options">
+          <div className="identity">
+            <Logo id={p.protocol!} />
+            <div>
+              <h3>{p.symbol}</h3>
+              <small>
+                {p.category} · {p.chain}
+              </small>
+            </div>
+          </div>
+          <h2>{hidden ? '••••' : money(p.price == null ? null : value(p))}</h2>
+          <p>
+            {p.name} {p.apy != null ? ' · ' + p.apy.toFixed(2) + '% APY' : ''}
+          </p>
+          <Row
+            icon={<AccountIcon a={a} />}
+            title={a.name}
+            subtitle={ago(a.updated)}
+            onClick={() => go('account/' + a.id)}
+          />
+          {p.manual && (
+            <button className="secondary" onClick={() => open({ kind: 'holding', account: a, position: p })}>
+              Edit position
+            </button>
+          )}
+        </div>
+      )
+    }
+    case 'search':
+      return <Finder />
+    case 'notices':
+      return (
+        <div className="options">
+          {data.accounts
+            .filter((a) => a.warnings.length)
+            .map((a) => (
+              <Row
+                title={a.name}
+                key={a.id}
+                subtitle={a.warnings.join(' ')}
+                icon={<TriangleAlert className="warning" />}
+                onClick={() => go('account/' + a.id)}
+              />
+            ))}
+        </div>
+      )
+  }
+}
+export function Dialog({ m }: { m: Modal }) {
+  const { open } = useUI()
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const el = ref.current!
+    el.showModal()
+    return () => el.close()
+  }, [])
+  const title = {
+    login: 'Unlock portfolio',
+    logout: 'Lock portfolio',
+    wallet: 'Add wallet',
+    exchange: 'Connect exchange',
+    key: m.kind === 'key' ? m.provider + ' API key' : '',
+    removeKey: 'Remove API key',
+    rename: 'Rename account',
+    remove: 'Remove account',
+    holding: m.kind === 'holding' && m.position ? 'Edit position' : 'Add manual position',
+    asset: m.kind === 'asset' ? m.asset.name : '',
+    position: m.kind === 'position' ? m.position.protocol : '',
+    add: 'Add account',
+    workspace: 'Portfolio',
+    search: 'Quick search',
+    settings: 'Settings',
+    notices: 'Sync details',
+  }[m.kind]
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="dialog-title"
+      onCancel={() => open(null)}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) open(null)
+      }}
+    >
+      <div className="dialog-body">
+        <div className="row-between">
+          <h2 id="dialog-title">{title}</h2>
+          <button aria-label="Close" className="icon" onClick={() => open(null)}>
+            <X />
+          </button>
+        </div>
+        <Content m={m} />
+      </div>
+    </dialog>
+  )
+}

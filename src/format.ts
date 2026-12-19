@@ -1,0 +1,73 @@
+import { assetKey, day, sum, type Account, type Position, type Snapshot } from '../shared/model.ts'
+
+export function money(x: number | null | undefined, compact = false) {
+  if (x == null || !Number.isFinite(x)) return '—'
+  return x.toLocaleString('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: compact ? 1 : x !== 0 && Math.abs(x) < 1 ? 6 : 2,
+    minimumFractionDigits: compact ? 0 : 2,
+    notation: compact ? 'compact' : 'standard',
+  })
+}
+export const quantity = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 8 })
+export const percent = (x: number, digits = 2) => Math.abs(x).toFixed(digits) + '%'
+export function ago(at?: number) {
+  if (!at) return 'Not synced'
+  const mins = Math.floor((Date.now() - at) / 60000)
+  return mins < 1
+    ? 'Just now'
+    : mins < 60
+      ? mins + 'm ago'
+      : mins < 1440
+        ? Math.floor(mins / 60) + 'h ago'
+        : Math.floor(mins / 1440) + 'd ago'
+}
+export const assetNames: Record<string, string> = {
+  BTC: 'Bitcoin',
+  ETH: 'Ethereum',
+  SOL: 'Solana',
+  USDC: 'USD Coin',
+  USDT: 'Tether',
+  AVAX: 'Avalanche',
+  LINK: 'Chainlink',
+  BNB: 'BNB',
+  ADA: 'Cardano',
+  JUP: 'Jupiter',
+  DOGE: 'Dogecoin',
+  DOT: 'Polkadot',
+  XRP: 'XRP',
+  UNI: 'Uniswap',
+  AAVE: 'Aave',
+  ARB: 'Arbitrum',
+}
+export function assets(accounts: Account[], history: Snapshot[]) {
+  const groups = new Map<string, { account: Account; p: Position }[]>()
+  for (const account of accounts)
+    for (const p of account.positions) {
+      if (p.protocol) continue
+      const k = assetKey(p)
+      if (!groups.has(k)) groups.set(k, [])
+      groups.get(k)!.push({ p, account })
+    }
+  const recent = history.filter((s) => s.at >= Date.now() - day - 60000)
+  return [...groups]
+    .map(([id, entries]) => {
+      const ps = entries.map((e) => e.p)
+      const p = ps.find((x) => x.change != null) ?? ps[0]
+      const values = recent.map((s) => s.prices[id]).filter(Number.isFinite)
+      return {
+        id,
+        entries,
+        values,
+        symbol: p.symbol,
+        name: p.name === p.symbol ? assetNames[p.symbol] || p.name : p.name,
+        price: p.price,
+        change: p.change,
+        quantity: ps.reduce((s, p) => s + p.quantity, 0),
+        value: ps.every((p) => p.price == null) ? null : sum(ps),
+      }
+    })
+    .sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity))
+}
+export type Asset = ReturnType<typeof assets>[number]

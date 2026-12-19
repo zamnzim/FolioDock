@@ -1,0 +1,18 @@
+services:
+  foliodock:
+    image: ${FOLIODOCK_IMAGE:-ghcr.io/zamnzim/foliodock:0.1.0}
+    restart: unless-stopped
+    ports:
+      - "${FOLIODOCK_BIND:-127.0.0.1}:${FOLIODOCK_PORT:-3000}:3000"
+    environment:
+      FOLIODOCK_PASSWORD: ${FOLIODOCK_PASSWORD:-}
+      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+    volumes:
+      - foliodock-data:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  foliodock-data:
