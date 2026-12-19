@@ -49,8 +49,10 @@ export function stockMint(p: Pick<Position, 'chain' | 'contract' | 'symbol'>) {
 
 // Older versions and indexers may have populated both fields from swaps.
 export function clearSwapQuote(p: Position) {
+  delete p.market
   if (isStockReference(p)) return
   p.price = null
   delete p.priceSource
   delete p.change
+  delete p.stockBaseline
 }

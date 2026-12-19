@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useId, useState, type CSSProperties } from 'react'
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -20,6 +20,7 @@ import {
   inTotal,
   historyValue,
 } from '../shared/model.ts'
+import { useUI } from './context.ts'
 import { money, percent } from './format.ts'
 
 const periods = [
@@ -38,6 +39,40 @@ export function Change({ n, pill = false }: { n?: number | null; pill?: boolean 
     <span className={(n >= 0 ? 'up' : 'down') + ' change' + (pill ? ' tint' : '')}>
       <Icon size={15} strokeWidth={2.5} />
       {percent(n)}
+    </span>
+  )
+}
+// Flash only changes that are visible at the displayed precision. Keep
+// the same DOM node so frequent trades don't restart the entrance effect.
+function useFlash<T extends HTMLElement>(amount: number | null, hidden: boolean) {
+  const { livePrices } = useUI()
+  const ref = useRef<T>(null)
+  const previous = useRef<number | null>(null)
+  useEffect(() => {
+    const old = previous.current
+    previous.current = livePrices && !hidden ? amount : null
+    if (
+      old == null ||
+      amount == null ||
+      hidden ||
+      !livePrices ||
+      money(old) === money(amount) ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return
+    const animation = ref.current?.animate([{ color: amount > old ? '#39e5b5' : '#ff697e' }, {}], {
+      duration: 460,
+      easing: 'ease-out',
+    })
+    return () => animation?.cancel()
+  }, [amount, hidden, livePrices])
+  return ref
+}
+export function Quote({ amount, hidden = false }: { amount: number | null; hidden?: boolean }) {
+  const ref = useFlash<HTMLSpanElement>(amount, hidden)
+  return (
+    <span ref={ref} className="quote">
+      {hidden ? '••••' : money(amount)}
     </span>
   )
 }
@@ -116,7 +151,7 @@ function ticks(low: number, high: number) {
     list: Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => max - i * step),
   }
 }
-function Chart({ points, hidden }: { points: Point[]; hidden: boolean }) {
+function Chart({ points, hidden, live }: { points: Point[]; hidden: boolean; live: boolean }) {
   const id = useId(),
     [hover, setHover] = useState<number>()
   if (points.length < 2)
@@ -132,11 +167,13 @@ function Chart({ points, hidden }: { points: Point[]; hidden: boolean }) {
   const duration = last - first || 1
   const vals = points.map((p) => p.balance)
   const { min, max, list } = ticks(Math.min(...vals), Math.max(...vals))
+  // A narrow live range can otherwise label several gridlines with the same cent.
+  const axisValue = (tick: number) => money(tick, !live && Math.abs(tick) > 1000).replace(/\.00$/, '')
   const coords = points.map((p) => [
     ((p.at - first) / duration) * 720,
     ((max - p.balance) / (max - min)) * 210,
   ])
-  const d = path(coords)
+  const d = live ? 'M' + coords.map(([x, y]) => x.toFixed(2) + ',' + y.toFixed(2)).join(' L') : path(coords)
   const idx = hover !== undefined && points[hover] ? hover : points.length - 1
   const [x, y] = coords[idx],
     isUp = vals.at(-1)! >= vals[0]
@@ -152,7 +189,10 @@ function Chart({ points, hidden }: { points: Point[]; hidden: boolean }) {
     setHover(a && at - points[a - 1].at < points[a].at - at ? a - 1 : a)
   }
   return (
-    <div className={'chart ' + (isUp ? 'up' : 'down')} onPointerLeave={() => setHover(undefined)}>
+    <div
+      className={'chart ' + (isUp ? 'up' : 'down') + (live ? ' live-chart' : '')}
+      onPointerLeave={() => setHover(undefined)}
+    >
       <div
         className="plot"
         tabIndex={0}
@@ -176,7 +216,9 @@ function Chart({ points, hidden }: { points: Point[]; hidden: boolean }) {
       >
         {list.map((tick, i) => (
           <div className="gridline" key={i} style={{ top: (i * 100) / (list.length - 1) + '%' }}>
-            <span>{hidden ? '••••' : money(tick, Math.abs(tick) > 1000).replace('.00', '')}</span>
+            <span>
+              {hidden ? '••••' : i === 0 || axisValue(list[i - 1]) !== axisValue(tick) ? axisValue(tick) : ''}
+            </span>
           </div>
         ))}
         <svg className="line-chart" viewBox="0 0 720 210" preserveAspectRatio="none" aria-hidden="true">
@@ -213,6 +255,7 @@ function Chart({ points, hidden }: { points: Point[]; hidden: boolean }) {
                   day: 'numeric',
                   hour: 'numeric',
                   minute: '2-digit',
+                  second: live ? '2-digit' : undefined,
                 })}
               </small>
               <strong>{hidden ? '••••' : money(vals[idx])}</strong>
@@ -225,15 +268,17 @@ function Chart({ points, hidden }: { points: Point[]; hidden: boolean }) {
         />
       </div>
       <div className="dates">
-        {Array.from({ length: 6 }, (_, i) => (
+        {Array.from({ length: live ? 4 : 6 }, (_, i) => (
           <span key={i}>
-            {new Date(first + (duration * i) / 5).toLocaleString(
+            {new Date(first + (duration * i) / (live ? 3 : 5)).toLocaleString(
               'en-US',
-              duration <= day
-                ? { hour: 'numeric', minute: duration < day / 2 ? '2-digit' : undefined }
-                : duration > day * 120
-                  ? { month: 'short', year: '2-digit' }
-                  : { month: 'short', day: 'numeric' },
+              live
+                ? { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }
+                : duration <= day
+                  ? { hour: 'numeric', minute: duration < day / 2 ? '2-digit' : undefined }
+                  : duration > day * 120
+                    ? { month: 'short', year: '2-digit' }
+                    : { month: 'short', day: 'numeric' },
             )}
           </span>
         ))}
@@ -256,34 +301,53 @@ export function Balance({
   toggle: () => void
   section?: Section
 }) {
-  const [period, setPeriod] = useState(2)
-  const days = periods[period][1]
+  const { livePrices, data, route } = useUI()
+  const [period, setPeriod] = useState(livePrices ? -1 : 2)
+  const [samples, setSamples] = useState<Point[]>([])
+  const liveChart = livePrices && period === -1
+  const [periodName, days] = periods[period] ?? periods[2]
   const ps = accounts
     .flatMap((a) => a.positions)
     .filter((p) => (section ? positionKind(p) === section : inTotal(p, includeNfts)))
   const amount = sum(ps)
+  const totalRef = useFlash<HTMLDivElement>(amount, hidden)
+  useEffect(() => {
+    setPeriod((old) => (livePrices ? -1 : old === -1 ? 2 : old))
+    setSamples([])
+  }, [livePrices, route, data.includeNfts, data.minimumUsd])
+  useEffect(() => {
+    if (!livePrices || document.hidden) return
+    const at = Date.now()
+    setSamples((old) => {
+      const next = old.filter((p) => p.at >= at - 300_000 && p.at < at).slice(-600)
+      next.push({ at, balance: amount })
+      return next
+    })
+  }, [amount, data.pricesUpdated, livePrices, route, data.includeNfts, data.minimumUsd])
   const { delta, base, covered } = dailyPnL(ps)
-  const points: Point[] = []
+  const points: Point[] = liveChart ? samples : []
   const end = history.at(-1)?.at ?? Date.now()
-  for (const p of history) {
-    if (p.at < end - days * day) continue
-    // Older snapshots mixed both categories. Keep those points in the overall chart only.
-    if (section && !p.staking) continue
-    const balances = section ? p[section]! : p.values
-    if (accounts.some((a) => Object.hasOwn(balances, a.id)))
-      points.push({
-        at: p.at,
-        balance: accounts.reduce(
-          (n, a) => n + (section ? (balances[a.id] ?? 0) : historyValue(p, a.id, includeNfts)),
-          0,
-        ),
-      })
-  }
+  if (!liveChart)
+    for (const p of history) {
+      if (p.at < end - days * day) continue
+      // Older snapshots mixed both categories. Keep those points in the overall chart only.
+      if (section && !p.staking) continue
+      const balances = section ? p[section]! : p.values
+      if (accounts.some((a) => Object.hasOwn(balances, a.id)))
+        points.push({
+          at: p.at,
+          balance: accounts.reduce(
+            (n, a) => n + (section ? (balances[a.id] ?? 0) : historyValue(p, a.id, includeNfts)),
+            0,
+          ),
+        })
+    }
   const [dollars, cents] = money(amount).split('.')
-  const rangeLabel =
-    days !== Infinity && points.length > 1 && end - points[0].at < days * day * 0.9
+  const rangeLabel = liveChart
+    ? 'Live change'
+    : days !== Infinity && points.length > 1 && end - points[0].at < days * day * 0.9
       ? 'Since first sync'
-      : periods[period][0] + ' change'
+      : periodName + ' change'
   const periodDelta = points.length >= 2 ? amount - points[0].balance : null
   return (
     <section className="panel balance">
@@ -299,6 +363,16 @@ export function Balance({
           </button>
         </div>
         <div className="periods">
+          {livePrices && (
+            <button
+              className={liveChart ? 'active' : ''}
+              aria-pressed={liveChart}
+              title="Last five minutes in this tab"
+              onClick={() => setPeriod(-1)}
+            >
+              Live
+            </button>
+          )}
           {periods.map(([label], i) => (
             <button
               key={label}
@@ -311,7 +385,7 @@ export function Balance({
           ))}
         </div>
       </div>
-      <div className="big-number" key={dollars}>
+      <div className="big-number" ref={totalRef}>
         {hidden ? (
           '••••••'
         ) : (
@@ -340,7 +414,15 @@ export function Balance({
           </span>
         </span>
       </div>
-      <Chart key={period} points={points} hidden={hidden} />
+      {liveChart && points.length < 2 ? (
+        <div className="empty chart-empty">
+          <ChartNoAxesCombined />
+          <b>Waiting for the next quote</b>
+          <span>Live shows up to five minutes of prices in this tab.</span>
+        </div>
+      ) : (
+        <Chart key={period} points={points} hidden={hidden} live={liveChart} />
+      )}
       {periodDelta !== null && (
         <div className="period-delta">
           {rangeLabel}{' '}

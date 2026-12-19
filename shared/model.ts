@@ -151,6 +151,8 @@ export type Position = {
   quantity: number
   price: number | null
   change?: number | null
+  market?: string
+  stockBaseline?: { at: number; price: number; source: 'Jupiter' | 'Yahoo Finance' }
   protocol?: string
   category?: string
   apy?: number
@@ -276,7 +278,12 @@ export function snapshot(accounts: Account[], at = Date.now()): Snapshot {
     defi[a.id] = sum(a.positions.filter((p) => positionKind(p) === 'defi'))
     staking[a.id] = sum(a.positions.filter((p) => positionKind(p) === 'staking'))
     for (const p of a.positions)
-      if (p.price !== null && positionKind(p) === 'asset') prices[priceKey(p)] = p.price
+      if (
+        p.price !== null &&
+        positionKind(p) === 'asset' &&
+        (!isStockReference(p) || p.priceSource === stockPriceSource)
+      )
+        prices[priceKey(p)] = p.price
   }
   return { at, values, defi, staking, nfts, prices, components }
 }

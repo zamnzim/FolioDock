@@ -15,6 +15,7 @@ export type Modal =
   | { kind: 'add' | 'search' | 'workspace' | 'settings' | 'notices' | 'logout' }
 export type Workspace = {
   data: Data
+  livePrices: boolean
   demo: boolean
   hidden: boolean
   route: string

@@ -1,4 +1,7 @@
-import { stripAddress, stockPriceSource, type Position } from '../shared/model.ts'
+import { cachedFeed, type MarketCache } from './market-cache.ts'
+import { stockChanges } from './stock-history.ts'
+export type { MarketCache } from './market-cache.ts'
+import { stripAddress, stockPriceSource, type Position, type Snapshot } from '../shared/model.ts'
 import { coin, request, type Keys } from './providers.ts'
 import { poolValue } from './pools.ts'
 import { contracts, mints, stocks } from './tokens.ts'
@@ -123,12 +126,13 @@ function stockReference(positions: Position[], item?: JupiterStock) {
     p.price = Number(data.price)
     p.priceSource = stockPriceSource
     delete p.change
+    delete p.stockBaseline
   }
 }
 
 // Preserve the case of Solana mints. A ticker alone must never identify an
 // arbitrary on-chain token, including one with the same symbol as an xStock.
-async function jupiter(ps: Position[], holdings: StockPositions, keys: Keys) {
+async function jupiter(ps: Position[], holdings: StockPositions, keys: Keys, quotesOnly = false) {
   const sol = ps.filter(
     (p) =>
       p.chain === 'Solana' &&
@@ -158,6 +162,7 @@ async function jupiter(ps: Position[], holdings: StockPositions, keys: Keys) {
       const item = q?.[p.contract!]
       apply(p, 'Jupiter', item?.usdPrice, item?.priceChange24h)
     }
+    if (quotesOnly) continue
     const missing = batch.filter(
       (mint) => !holdings.has(mint) && sol.some((p) => p.contract === mint && !p.coinId),
     )
@@ -177,18 +182,8 @@ async function jupiter(ps: Position[], holdings: StockPositions, keys: Keys) {
   }
 }
 
-// A single cache belongs to one server. These feeds have no credentials or
-// account identifiers, and all open tabs share the same requests.
-type Feed = { until: number; work: Promise<any> }
-export type MarketCache = Map<string, Feed>
-async function feed(url: string, cache: MarketCache, ttl = 14000) {
-  const old = cache.get(url)
-  if (old && old.until > Date.now()) return old.work
-  const entry: Feed = { until: Infinity, work: get(url) }
-  cache.set(url, entry)
-  const result = await entry.work
-  entry.until = Date.now() + (result ? ttl : 60_000)
-  return result
+function feed(url: string, cache: MarketCache, ttl = 14000) {
+  return cachedFeed(cache, url, () => get(url), ttl)
 }
 
 const legacy: Record<string, string> = {
@@ -247,10 +242,33 @@ async function exchangePrices(ps: Position[], cache: MarketCache) {
     feed('https://api.coinbase.com/api/v3/brokerage/market/products?product_type=SPOT&limit=1000', cache),
     feed('https://api.kraken.com/0/public/Ticker', cache),
   ])
+  // The brokerage API can mark even BTC-USD as trading_disabled while
+  // Coinbase Exchange still publishes trades. Confirm the public market
+  // is online before accepting those quotes for this read-only view.
+  const wanted = new Set([...symbols.values()].map((s) => s + '-USD'))
+  const online = new Set<string>()
+  if (
+    Array.isArray(products?.products) &&
+    products.products.some(
+      (t: { product_id?: string; trading_disabled?: boolean }) =>
+        t?.product_id && wanted.has(t.product_id) && t.trading_disabled,
+    )
+  ) {
+    const directory = await feed('https://api.exchange.coinbase.com/products', cache, 3600000)
+    if (Array.isArray(directory))
+      for (const t of directory)
+        if (t?.status === 'online' && !t.trading_disabled && !t.cancel_only && t.quote_currency === 'USD')
+          online.add(t.id)
+  }
   const usd = new Map<string, { price: number; change?: number }>()
   if (Array.isArray(products?.products))
     for (const t of products.products) {
-      if (!t?.product_id?.endsWith('-USD') || t.trading_disabled || t.is_disabled || !positive(t.price))
+      if (
+        !wanted.has(t?.product_id) ||
+        (t.trading_disabled && !online.has(t.product_id)) ||
+        t.is_disabled ||
+        !positive(t.price)
+      )
         continue
       const diff = t.price_percentage_change_24h
       usd.set(t.product_id.slice(0, -4), {
@@ -268,9 +286,11 @@ async function exchangePrices(ps: Position[], cache: MarketCache) {
     if (positive(last) && (p.chain === 'Kraken' || !cb)) {
       p.price = Number(last)
       p.priceSource = 'Kraken'
+      p.market = 'Kraken:' + symbol
     } else if (cb) {
       p.price = cb.price
       p.priceSource = 'Coinbase'
+      p.market = 'Coinbase:' + symbol
     } else missing.set(p, symbol)
     if (cb?.change != null) p.change = cb.change
   }
@@ -381,6 +401,7 @@ export async function prices(
   keys: Keys,
   cache: MarketCache = new Map(),
   primaryOnly = false,
+  history: Snapshot[] = [],
 ) {
   const conversions = new Map<string, Position>()
   for (const p of positions)
@@ -392,7 +413,10 @@ export async function prices(
       !p.pool &&
       (!p.protocol || p.coinId || p.contract || p.chain === 'Kraken'),
   )
-  for (const p of ps) if (p.price === 0) p.price = null
+  for (const p of ps) {
+    delete p.market
+    if (p.price === 0) p.price = null
+  }
 
   // An LP can have an authoritative net value even if individual token quotes
   // are absent. Fill its components by contract without adding them to NAV.
@@ -425,7 +449,7 @@ export async function prices(
     else if (!parent.aggregate) parent.price = null
   }
   await exchangePrices(targets, cache)
-  await jupiter(primaryOnly ? [] : market, holdings, keys)
+  await jupiter(primaryOnly ? market.filter((p) => p.price == null) : market, holdings, keys, primaryOnly)
   if (!primaryOnly) {
     await shareMultipliers(holdings)
     const pro = keys['DefiLlama Pro']
@@ -456,4 +480,5 @@ export async function prices(
       p.price = null
       delete p.priceSource
     }
+  if (holdings.size) await stockChanges(ps, history, cache)
 }

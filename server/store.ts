@@ -185,6 +185,8 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache) {
     [...fresh].flatMap((a) => a.positions),
     s.keys,
     cache,
+    false,
+    s.history,
   )
   for (const a of fresh) {
     const old = new Map(previous.get(a.id)?.map((p) => [p.id, p]))
@@ -229,7 +231,15 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache) {
     const yesterday = s.history.find((p) => p.at >= Date.now() - day && p.at < Date.now() - day + 3600000)
     for (const p of a.positions) {
       const before = yesterday?.prices[priceKey(p)]
-      if (!p.protocol && !p.manual && p.price != null && p.change == null && before && before > 0)
+      if (
+        !isStockReference(p) &&
+        !p.protocol &&
+        !p.manual &&
+        p.price != null &&
+        p.change == null &&
+        before &&
+        before > 0
+      )
         p.change = (p.price / before - 1) * 100
     }
   }

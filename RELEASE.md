@@ -1,12 +1,13 @@
-FolioDock 0.4.1 fixes inflated xStock values caused by low-liquidity swaps.
+FolioDock 0.4.2 restores xStock 24-hour P&L and streams live prices to the dashboard.
 
-- Solana, EVM and Kraken xStocks now use Jupiter’s underlying stock or ETF reference for regular refreshes and Live prices. Open **Assets → Stocks** and select a holding to see the source.
-- If the reference is unavailable, FolioDock keeps a previously verified reference when possible. Otherwise the holding stays unpriced. Manually entered prices are unchanged.
-- After upgrading, click **Refresh balances** once. Old swap prices no longer feed current valuations, 24-hour P&L or Biggest movers. Daily changes may take a day to appear while reference history builds. Older portfolio totals are preserved.
+- Turn on **Live prices** to follow public Coinbase and Kraken USD trades. The portfolio total, asset prices, movers and P&L update with the market. The **Live** chart shows up to five minutes of activity in the current tab.
+- The server shares feeds across tabs, retries interruptions and keeps checking exchange and Jupiter quotes about every 15 seconds. Assets outside the streams update as quotes become available. Manual prices stay fixed.
+- Select **Refresh balances** once after upgrading. Open **Assets → Stocks** to see estimated 24-hour gains or losses in dollars and percent. Select a stock to see the comparison price, time and source.
+- Jupiter’s underlying reference still sets each recognized xStock’s value. If comparable local history is missing, FolioDock checks public Yahoo Finance history for the underlying stock or ETF. If neither source has a usable comparison, the estimate stays blank. No new keys or settings are required.
 
 ### Upgrade
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.4.1`.
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.4.2`.
 
 ### Install on a server
 

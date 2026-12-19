@@ -1,4 +1,5 @@
 import {
+  dailyPnL,
   priceKey,
   positionKind,
   assetKey,
@@ -19,6 +20,7 @@ export function money(x: number | null | undefined, compact = false) {
     notation: compact ? 'compact' : 'standard',
   })
 }
+export const signedMoney = (amount: number) => (amount > 0 ? '+' : '') + money(amount)
 export const quantity = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 8 })
 export const percent = (x: number, digits = 2) => Math.abs(x).toFixed(digits) + '%'
 export function ago(at?: number) {
@@ -65,6 +67,7 @@ export function assets(accounts: Account[], history: Snapshot[]) {
       const ps = entries.map((e) => e.p)
       const p = ps.find((x) => x.change != null) ?? ps.find((x) => x.price != null) ?? ps[0]
       const key = priceKey(p)
+      const pnl = dailyPnL(ps)
       const values =
         p.assetClass === 'stock' && !p.manual && p.price == null
           ? []
@@ -78,6 +81,8 @@ export function assets(accounts: Account[], history: Snapshot[]) {
         collection: p.collection,
         logo: p.logo,
         priceSource: p.priceSource,
+        stockBaseline: p.stockBaseline,
+        pnl24h: pnl.covered ? pnl.delta : null,
         name: p.name === p.symbol ? assetNames[p.symbol] || p.name : p.name,
         price: p.price,
         change: p.change,

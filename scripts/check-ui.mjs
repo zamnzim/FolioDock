@@ -294,15 +294,51 @@ try {
   await page.route('**/api/prices', (r) => {
     polls++
     positions[1].price = 0.02
+    positions[1].market = 'Kraken:EDGE'
+    positions[1].priceSource = 'Kraken'
     return r.fulfill({ json: portfolioView(state) })
   })
+  // Exercise successive exchange events without relying on market activity.
+  await page.evaluate(() => {
+    window.EventSource = class {
+      constructor() {
+        window.feed = this
+      }
+      close() {
+        this.closed = true
+      }
+    }
+  })
+  const trade = (price) =>
+    page.evaluate((price) => {
+      const at = Date.now()
+      const ticks = [{ market: 'Kraken:EDGE', price, change: 2, at }]
+      window.feed.onmessage({ data: JSON.stringify({ ticks, at, connected: ['Kraken'], retrying: [] }) })
+    }, price)
   const liveSwitch = page.getByRole('switch', { name: 'Live prices' })
   assert.equal(await liveSwitch.getAttribute('aria-checked'), 'false')
   await liveSwitch.click()
   await page.locator('.big-number').filter({ hasText: '$0.20' }).waitFor()
   assert.equal(await liveSwitch.getAttribute('aria-checked'), 'true')
+  await page.waitForFunction(() => window.feed?.onmessage)
+  await trade(0.04)
+  await page.locator('.big-number').filter({ hasText: '$0.40' }).waitFor()
+  await trade(0.03)
+  await page.locator('.big-number').filter({ hasText: '$0.30' }).waitFor()
+  await page.locator('.live-chart .plot').waitFor()
+  await click('Hide balances')
+  await trade(0.05)
+  assert.equal(await page.locator('.big-number').textContent(), '••••••')
+  await click('Show balances')
+  await page.locator('.big-number').filter({ hasText: '$0.50' }).waitFor()
+  await page.setViewportSize({ width: 375, height: 820 })
+  assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+  await page.setViewportSize({ width: 1440, height: 850 })
   await liveSwitch.click()
   assert.equal(await liveSwitch.getAttribute('aria-checked'), 'false')
+  await page.waitForFunction(() => window.feed.closed)
+  await trade(0.07)
+  assert.equal(await page.locator('.big-number').textContent(), '$0.50')
   assert.equal(polls, 1)
   await nav('Assets')
   await page.locator('.asset-tabs').waitFor()
@@ -326,6 +362,29 @@ try {
   await page
     .locator('dialog')
     .getByText(/Non-transferable · No market price/)
+    .waitFor()
+  positions.push({
+    id: 'stock',
+    symbol: 'VXUSx',
+    name: 'VXUS xStock',
+    assetClass: 'stock',
+    quantity: 2,
+    chain: 'Solana',
+    price: 77.139,
+    change: (77.139 / 75 - 1) * 100,
+    priceSource: 'Jupiter stock reference',
+    stockBaseline: { at: Date.now() - 86400000, price: 75, source: 'Yahoo Finance' },
+  })
+  await page.reload()
+  await page.locator('.asset-tabs').waitFor()
+  await page.getByRole('button', { name: /^Stocks/ }).click()
+  const stock = page.locator('tbody tr').filter({ hasText: 'VXUSx' })
+  await stock.getByText('+$4.28').waitFor()
+  await stock.getByText('2.85%').waitFor()
+  await stock.click()
+  await page
+    .locator('dialog')
+    .getByText(/Compared with.*75.00.*Yahoo Finance/)
     .waitFor()
   assert.deepEqual(errors, [])
   console.log('Browser checks passed on desktop and mobile.')

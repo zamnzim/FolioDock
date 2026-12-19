@@ -27,6 +27,7 @@ import { Dashboard, Accounts, Holdings } from './portfolio.tsx'
 import { Dialog, KeysPage } from './dialogs.tsx'
 import { type Data, type Modal, UI, request } from './context.ts'
 import { demo as sample } from './demo.ts'
+import { useQuotes } from './realtime.ts'
 import { ago } from './format.ts'
 
 const pages = [
@@ -88,7 +89,8 @@ function App() {
   const [refreshing, setRefreshing] = useState(false)
   const [tick, setTick] = useState(0)
   const inFlight = useRef(0)
-  const data: Data = live ?? demoData,
+  const quotes = useQuotes(live, livePrices && !offline)
+  const data: Data = quotes.data ?? demoData,
     demo = !live
   const account = route.startsWith('account/')
     ? data.accounts.find((a) => a.id === route.slice(8))
@@ -240,7 +242,7 @@ function App() {
     else open({ kind: 'add' })
   }
   return (
-    <UI.Provider value={{ data, demo, hidden, route, toggle, go, open, save, notify }}>
+    <UI.Provider value={{ data, livePrices, demo, hidden, route, toggle, go, open, save, notify }}>
       <div className={'app ' + (mobile ? 'menu-open ' : '')}>
         {mobile && (
           <button className="shade" onClick={() => setMobile(false)} aria-label="Close navigation" />
@@ -329,7 +331,7 @@ function App() {
               <span className="splitter" />
               {!demo && (
                 <button
-                  className="live-prices"
+                  className={'live-prices' + (livePrices && quotes.streaming ? ' streaming' : '')}
                   role="switch"
                   aria-label="Live prices"
                   aria-checked={livePrices}
@@ -337,21 +339,25 @@ function App() {
                     livePrices
                       ? offline
                         ? 'Offline. Prices paused.'
-                        : 'Checking prices every 15 seconds while visible.' +
+                        : quotes.status +
                           (data.pricesUpdated
                             ? ' Last update ' + new Date(data.pricesUpdated).toLocaleTimeString()
                             : '')
-                      : 'Update market prices every 15 seconds while this tab is visible'
+                      : 'Stream Coinbase and Kraken trades and refresh other quotes while visible'
                   }
                   onClick={() => {
                     inFlight.current++
+                    if (livePrices) setLive(data)
                     setLivePrices((v) => !v)
-                    notify(livePrices ? 'Live prices paused' : 'Live prices on · Updates every 15 seconds')
+                    notify(livePrices ? 'Live prices paused' : 'Live prices on · Watching for trades')
                   }}
                 >
                   <span aria-hidden="true" />
                   <span>
-                    Live<span className="prices-label"> prices</span>
+                    {livePrices && offline ? 'Paused' : 'Live'}
+                    <span className="prices-label">
+                      {livePrices ? (offline ? '' : quotes.streaming ? ' · Streaming' : ' · 15s') : ' prices'}
+                    </span>
                   </span>
                 </button>
               )}

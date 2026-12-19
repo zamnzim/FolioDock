@@ -56,6 +56,7 @@ test('Live quotes share public requests and recalculate holdings, cutoffs and hi
   })
   const post = (endpoint: string, payload = {}, cookie = '') =>
     app.inject({ url: '/api/' + endpoint, method: 'POST', payload, headers: { 'x-foliodock': '1', cookie } })
+  assert.equal((await app.inject('/api/stream')).statusCode, 401)
   assert.equal((await post('prices')).statusCode, 401)
   assert.equal(calls.length, 0)
   const login = await post('login', { password })
@@ -69,6 +70,9 @@ test('Live quotes share public requests and recalculate holdings, cutoffs and hi
     assert.equal(view.accounts[0].updated, lastSync)
     const [btc, manual, eth, art, pass] = view.accounts[0].positions
     assert.deepEqual([btc.price, btc.change, btc.priceSource], [45, 1.2, 'Coinbase'])
+    assert.equal(btc.market, 'Coinbase:BTC')
+    assert.equal(eth.market, 'Kraken:ETH')
+    assert.equal(manual.market, undefined)
     assert.equal(manual.price, 10)
     assert.deepEqual([eth.price, eth.priceSource], [150, 'Kraken'])
     assert.equal(art.price, 0.02)

@@ -1,4 +1,5 @@
 import type { MarketCache } from './markets.ts'
+import { ticker } from './ticker.ts'
 import { livePrices } from './live.ts'
 import { testKeys } from './checks.ts'
 import { tokenImage } from './tokens.ts'
@@ -91,6 +92,8 @@ export async function makeApp(dir: string, password?: string) {
   const feeds: MarketCache = new Map()
   const live = livePrices(feeds)
   const latest = () => live.read(store.read())
+  const stream = ticker(() => latest().accounts)
+  app.addHook('preClose', async () => stream.close())
   const view = () => ({ ...portfolioView(latest()), busy })
   function edit(action: (s: State) => void) {
     if (busy) throw new InputError('A sync is in progress. Try again shortly.')
@@ -193,6 +196,25 @@ export async function makeApp(dir: string, password?: string) {
           .send(image.bytes)
       })
       api.get('/state', async () => view())
+      api.get('/stream', { config: { rateLimit: { max: 30, timeWindow: 60000 } } }, async (req, reply) => {
+        const sid = req.cookies.fd!
+        reply.hijack()
+        const response = reply.raw
+        response.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache, no-store, no-transform',
+          'X-Accel-Buffering': 'no',
+          'X-Content-Type-Options': 'nosniff',
+        })
+        response.write('retry: 5000\n\n')
+        const unsubscribe = stream.subscribe((frame) => {
+          if (!frame || (sessions.get(sid) ?? 0) <= Date.now()) {
+            unsubscribe()
+            response.end()
+          } else if (!response.writableNeedDrain) response.write('data: ' + JSON.stringify(frame) + '\n\n')
+        })
+        response.once('close', unsubscribe)
+      })
       api.post('/prices', { config: { rateLimit: { max: 60, timeWindow: 60000 } } }, async () => {
         if (!busy) await live.refresh(store.read())
         return view()

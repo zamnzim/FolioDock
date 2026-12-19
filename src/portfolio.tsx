@@ -38,8 +38,8 @@ import {
   explorerUrl,
 } from '../shared/model.ts'
 import { Logo } from './icons.tsx'
-import { assets, money, quantity, ago } from './format.ts'
-import { Allocation, Balance, Change, Sparkline } from './charts.tsx'
+import { assets, signedMoney, money, quantity, ago } from './format.ts'
+import { Allocation, Balance, Quote, Change, Sparkline } from './charts.tsx'
 import { useUI } from './context.ts'
 
 export function AccountIcon({ a, size = 38 }: { a: Account; size?: number }) {
@@ -94,7 +94,9 @@ function Movers({ accounts }: { accounts: Account[] }) {
               <Change n={a.change} pill />
             </div>
             <div className="row-between mover-bottom">
-              <b>{hidden ? '••••' : money(a.price)}</b>
+              <b>
+                <Quote amount={a.price} hidden={hidden} />
+              </b>
               <Sparkline values={a.values} positive={a.change! >= 0} />
             </div>
           </button>
@@ -246,7 +248,7 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
               <tr>
                 <th>{head('name', 'Asset')}</th>
                 <th>{head('price', 'Price')}</th>
-                <th>{head('change', '24h')}</th>
+                <th>{head('change', split && tab === 'stock' ? '24h P&L' : '24h')}</th>
                 {!short && <th>Last 24h</th>}
                 <th>Balance</th>
                 <th>{head('value', 'Value')}</th>
@@ -264,9 +266,16 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
                       </span>
                     </button>
                   </td>
-                  <td>{money(a.price)}</td>
+                  <td>
+                    <Quote amount={a.price} />
+                  </td>
                   <td>
                     <Change n={a.change} />
+                    {a.assetClass === 'stock' && a.pnl24h != null && (
+                      <small className={'stock-pnl ' + (a.pnl24h >= 0 ? 'up' : 'down')}>
+                        {hidden ? '••••' : signedMoney(a.pnl24h)}
+                      </small>
+                    )}
                   </td>
                   {!short && (
                     <td>
@@ -275,7 +284,9 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
                   )}
                   <td>{hidden ? '••••' : quantity(a.quantity)}</td>
                   <td>
-                    <b>{hidden ? '••••' : money(a.value)}</b>
+                    <b>
+                      <Quote amount={a.value} hidden={hidden} />
+                    </b>
                   </td>
                 </tr>
               ))}

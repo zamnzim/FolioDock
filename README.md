@@ -17,10 +17,10 @@ A self-hosted, read-only dashboard for your crypto and DeFi portfolio. Track tok
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.4.1`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.4.2`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
-| Network | Outbound HTTPS is needed for live balances and prices. You can explore the demo without API keys. |
+| Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. You can explore the demo without API keys. |
 
 The commands below use a POSIX shell. For Compose, check that `docker compose version` works. If you want to supply your own password, read [Configuration](#configuration) **before the first start**.
 
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.4.1 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.4.1) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.4.1-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.4.1-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.4.2 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.4.2) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.4.2-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.4.2-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.4.1-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.4.2-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.4.1` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.4.2` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.4.1
+  ghcr.io/zamnzim/foliodock:0.4.2
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -198,7 +198,10 @@ After unlocking your portfolio, turn on **Live prices** in the header to update 
 
 ![The Live prices switch in the portfolio header](docs/screenshots/live-prices.png)
 
-- Live mode checks public exchange quotes and Jupiter xStock references every 15 seconds while the tab is visible. Open tabs share the same feeds. Other pricing services are checked for missing quotes at most once every two minutes in Live mode.
+- **Live** streams USD trades from [Coinbase](https://docs.cdp.coinbase.com/exchange/websocket-feed/channels) and [Kraken](https://docs.kraken.com/api/docs/websocket-v2/ticker/). Active tabs share the server’s public feeds. Only market symbols go to the exchanges for these subscriptions. No exchange keys are required. FolioDock groups trades into half-second updates and highlights price moves. Quiet markets may stay flat.
+- The **Live** chart shows up to five minutes in the current tab. Select another time range to see saved history while prices continue to update. Hidden tabs pause streaming. Turning Live off stops the stream in that tab.
+- While visible, the dashboard also checks exchange quotes and Jupiter prices about every 15 seconds. This covers xStock references, unmatched Solana tokens, and markets without an active stream. Other providers fill gaps up to once every two minutes. The server streams up to 100 pairs per venue and automatically reconnects if disconnected.
+- If the switch stays at **Live · 15s** with supported pairs, allow outbound connections to `ws-feed.exchange.coinbase.com` and `ws.kraken.com`. If you use a reverse proxy, enable streaming responses without buffering for `/api/stream`. The browser connects only to your FolioDock server for prices.
 - Live mode uses the latest saved quantities and keeps manual prices unchanged. Use **Refresh balances** or **Settings → Automatic refresh** for wallet activity, staking rewards, NFT floors, pool balances and exchange deposits or withdrawals.
 - To reduce rate limits, FolioDock batches [Coinbase USD products](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/public/list-public-products) and [Kraken tickers](https://docs.kraken.com/api/docs/rest-api/get-ticker-information/). For crypto, Kraken holdings prefer Kraken and other supported assets prefer Coinbase. On-chain tokens are matched by their mint or network and contract address.
 
@@ -212,7 +215,9 @@ FolioDock values recognized xStocks in Solana wallets, EVM wallets and Kraken ac
 
 - Open **Assets → Stocks** and select a holding to see **Price from Jupiter stock reference**. FolioDock matches the [Solana mint](server/xstocks.json), [EVM deployment](server/xstocks-evm.json) or Kraken symbol and applies [share multipliers](https://docs.xstocks.fi/developers) to raw Solana balances once.
 - If a reference is unavailable, FolioDock can reuse a previous reference and label it as such. Without a verified price the holding stays unpriced. Manual prices remain unchanged.
-- After upgrading, select **Refresh balances** once. The 24-hour change and movers use comparable reference prices recorded locally, so they may take a day to appear. Older portfolio snapshots keep their original totals.
+- After upgrading, select **Refresh balances** once. **Assets → Stocks** shows the 24-hour percentage and estimated dollar P&L on your current shares. Open a stock to see its comparison price, timestamp and source. Older portfolio snapshots keep their original totals.
+- FolioDock looks for the nearest saved Jupiter reference for each stock within an hour of the 24-hour mark. If none is available, it requests public [Yahoo Finance price history](https://finance.yahoo.com/quote/VXUS/history/) for the underlying stock or ETF. The server sends only the [listing](server/stock-listings.json) and any required currency pair, and caches the history for six hours. Listing exceptions are based on the [xStocks asset directory](https://docs.xstocks.fi/apis/openapi/assets/list_public_assets).
+- The estimate uses the last completed five-minute interval at or before the comparison time, including extended hours when supplied. On weekends or holidays this may be an earlier close. Foreign listings use historical USD conversion rates. Public history can be delayed or unavailable. If no valid comparison exists, P&L shows a dash. Last-swap changes never supply the comparison.
 
 ### API status and fallbacks
 

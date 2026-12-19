@@ -38,7 +38,7 @@ export function livePrices(feeds: MarketCache) {
     }))
     const lastSync = Math.max(0, ...base.accounts.map((a) => a.updated ?? 0))
     const primaryOnly = Date.now() - Math.max(lastFallback, lastSync) < 120_000
-    await monitor(view, () => prices(quotes, view.keys, feeds, primaryOnly))
+    await monitor(view, () => prices(quotes, view.keys, feeds, primaryOnly, view.history))
     if (!primaryOnly) lastFallback = Date.now()
     const now = Date.now()
     const yesterday = view.history.find((p) => p.at >= now - day && p.at < now - day + 3600000)
@@ -53,11 +53,14 @@ export function livePrices(feeds: MarketCache) {
         continue
       }
       const before = yesterday?.prices[priceKey(quote)]
-      if (isStockReference(quote)) delete item.change
-      if (quote.change != null) item.change = quote.change
+      if (isStockReference(quote)) {
+        item.stockBaseline = quote.stockBaseline
+        item.change = quote.change
+      } else if (quote.change != null) item.change = quote.change
       else if (before && before > 0) item.change = (quote.price / before - 1) * 100
       else if (item.price && item.change != null)
         item.change = (quote.price / item.price) * (100 + item.change) - 100
+      item.market = quote.market
       item.price = quote.price
       item.priceSource = quote.priceSource
       refreshed = true

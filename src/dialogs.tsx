@@ -32,9 +32,9 @@ import {
 } from '../shared/model.ts'
 import { useUI, keyInfo, type Modal } from './context.ts'
 import { Logo } from './icons.tsx'
-import { ago, assets, money, quantity } from './format.ts'
+import { ago, assets, signedMoney, money, quantity } from './format.ts'
 import { AccountIcon } from './portfolio.tsx'
-import { Change, Sparkline } from './charts.tsx'
+import { Change, Sparkline, Quote } from './charts.tsx'
 
 function KeyIcon({ id }: { id: Provider }) {
   if (id === 'Coinbase' || id === 'Kraken') return <Logo id={id} size={40} />
@@ -965,7 +965,9 @@ function Content({ m }: { m: Modal }) {
           <div className="identity">
             <Logo nft={a.assetClass === 'nft'} id={a.symbol} logo={a.logo} size={44} />
             <div>
-              <h2>{money(a.price)}</h2>
+              <h2>
+                <Quote amount={a.price} />
+              </h2>
               <small>{a.symbol} · USD</small>
             </div>
             <Change n={a.change} pill />
@@ -983,7 +985,9 @@ function Content({ m }: { m: Modal }) {
             <span>
               {hidden ? '••••' : quantity(a.quantity)} {a.symbol}
             </span>
-            <b>{hidden ? '••••' : money(a.value)}</b>
+            <b>
+              <Quote amount={a.value} hidden={hidden} />
+            </b>
           </div>
           {a.entries.map(({ p, account }, i) => (
             <Row
@@ -1008,7 +1012,21 @@ function Content({ m }: { m: Modal }) {
                   : 'Excluded from portfolio totals'}
             </small>
           )}
+          {a.assetClass === 'stock' && (
+            <div className="row-between">
+              <span>24h P&amp;L</span>
+              <b className={a.pnl24h == null ? 'muted' : a.pnl24h >= 0 ? 'up' : 'down'}>
+                {hidden ? '••••' : a.pnl24h == null ? '—' : signedMoney(a.pnl24h)}
+              </b>
+            </div>
+          )}
           {a.priceSource && <small>Price from {a.priceSource}</small>}
+          {a.stockBaseline && (
+            <small>
+              Compared with {money(a.stockBaseline.price)} per share ·{' '}
+              {new Date(a.stockBaseline.at).toLocaleString()} · {a.stockBaseline.source}
+            </small>
+          )}
           {a.entries[0]?.p.contract && <code>{a.entries[0].p.contract}</code>}
         </div>
       )

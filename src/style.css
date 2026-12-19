@@ -602,6 +602,22 @@ header {
   color: var(--mint);
   box-shadow: inset 0 0 0 1px #52ffd412;
 }
+.quote,
+.big-number {
+  font-variant-numeric: tabular-nums;
+}
+.stock-pnl {
+  display: block;
+  font-size: 11px;
+  margin-top: 2px;
+}
+.live-prices.streaming > span:first-child {
+  box-shadow: 0 0 12px #39e5b552;
+}
+.balance:has(.periods button:nth-child(7)) .periods button {
+  min-width: 30px;
+  padding-inline: 5px;
+}
 .big-number {
   font-size: clamp(37px, 3.25vw, 52px);
   line-height: 1.25;
@@ -612,7 +628,7 @@ header {
   overflow-wrap: anywhere;
 }
 .big-number span {
-  color: #98a3b5;
+  opacity: 0.68;
 }
 .summary {
   gap: 9px;
@@ -686,6 +702,17 @@ header {
   flex-direction: column;
   min-height: 100px;
   --axis: 53px;
+}
+.chart.live-chart {
+  --axis: 87px;
+}
+@media (max-width: 540px) {
+  .chart.live-chart {
+    --axis: 70px;
+  }
+  .live-chart .dates {
+    font-size: 9px;
+  }
 }
 .plot {
   flex: 1;
