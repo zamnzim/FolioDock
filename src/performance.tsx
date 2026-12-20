@@ -131,19 +131,19 @@ export function ComparisonBar({
     </div>
   )
 }
+export function comparisonPositions(a: Asset, { mode, range }: Comparison) {
+  const ps = a.entries.map((e) => e.p)
+  if (mode === 'pnl')
+    for (const { p } of a.sources)
+      if ((p.basis?.marks.at(-1)?.[0] ?? 0) > Date.now() - duration[range]) ps.push(p)
+  return ps
+}
 export function compareAssets(rows: Asset[], history: Snapshot[], series: Series, comparison: Comparison) {
   const { range, mode } = comparison
   if (mode === 'price' && range === '24h') return rows
   const now = Date.now()
   return rows.map((a) => {
-    const result = performanceFor(
-      a.entries.map((e) => e.p),
-      history,
-      series,
-      range,
-      mode,
-      now,
-    )
+    const result = performanceFor(comparisonPositions(a, comparison), history, series, range, mode, now)
     return {
       ...a,
       change: result.percent,
@@ -160,13 +160,17 @@ function Entry({ asset: a }: { asset: Asset }) {
   const ps = a.entries.map((e) => e.p)
   const b = entrySummary(ps)
   if (!b) {
-    const reason = ps.some((p) => p.basisIssue === 'balance')
-      ? 'The trade quantities do not match the balance. Transfers or rewards can cause this.'
-      : ps.some((p) => p.basisIssue === 'history')
-        ? 'Check read access to your exchange history, then refresh balances.'
-        : a.entries.some((e) => e.account.exchange)
-          ? 'No matching USD purchase history. Check the exchange permissions and refresh balances.'
-          : 'Only matching exchange purchases can establish an entry price.'
+    const reason = ps.some((p) => p.basisIssue === 'quote')
+      ? 'A receipt was found, but no historical price was available near that time.'
+      : ps.some((p) => p.basisIssue === 'receipts')
+        ? 'No verified transfer or supported wallet history was found. Refresh balances and check API status.'
+        : ps.some((p) => p.basisIssue === 'balance')
+          ? 'The available transactions do not explain the balance. Earlier transfers or rewards may be missing.'
+          : ps.some((p) => p.basisIssue === 'history')
+            ? 'Check read access to your exchange history, then refresh balances.'
+            : a.entries.some((e) => e.account.exchange)
+              ? 'No matching USD purchase history. Check the exchange permissions and refresh balances.'
+              : 'Refresh balances to look for linked purchases and historical wallet deposits.'
     return (
       <div className="basis-note">
         <b>Average entry unavailable</b>
@@ -176,6 +180,34 @@ function Entry({ asset: a }: { asset: Asset }) {
   }
   const partial = b.quantity < a.quantity - 1e-10
   const matches = a.entries.filter((e) => e.p.basis)
+  const receipts = matches
+    .flatMap(({ p, account }) =>
+      (p.basis?.flows ?? [])
+        .filter((f) => f.kind === 'transfer' || f.kind === 'receipt')
+        .map((f) => ({ f, account })),
+    )
+    .sort((a, b) => b.f.at - a.f.at)
+  const sources = [
+    ...new Set(
+      [
+        ...matches.map((e) => e.account.exchange),
+        ...receipts.map(({ f }) => f.exchange ?? 'Receipt estimate'),
+      ].filter(Boolean),
+    ),
+  ]
+  const hasEstimate = receipts.some(({ f }) => f.kind === 'receipt')
+  const realized =
+    b.realized == null
+      ? null
+      : b.realized + a.sources.reduce((n, { p }) => n + (p.basis?.marks.at(-1)?.[3] ?? 0), 0)
+  const date = (t: number) =>
+    new Date(t).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
   return (
     <div className="basis-card">
       <div className="basis-grid">
@@ -191,8 +223,46 @@ function Entry({ asset: a }: { asset: Asset }) {
       <small>
         {partial ? 'Partial history · ' : ''}
         {hidden ? '••••' : quantity(b.quantity) + (partial ? ' of ' + quantity(a.quantity) : '')} {a.symbol} ·{' '}
-        {[...new Set(matches.map((e) => e.account.exchange))].join(' + ')}
+        {sources.join(' + ')}
       </small>
+      {receipts.length > 0 && (
+        <details className="receipt-details">
+          <summary>
+            {receipts.length === 1 ? 'Wallet receipt' : receipts.length + ' wallet receipts'}
+            {hasEstimate
+              ? receipts.some(({ f }) => f.kind === 'transfer')
+                ? ' · Mixed sources'
+                : ' · Estimated'
+              : ' · Matched'}
+          </summary>
+          <div className="receipt-list">
+            {receipts.map(({ f, account }, i) => (
+              <div key={account.id + i}>
+                <div className="row-between">
+                  <b>
+                    {f.exchange ? f.exchange + ' → ' + account.name : 'Receipt estimate · ' + account.name}
+                  </b>
+                  <b>{hidden ? '••••' : money(f.cost / f.quantity)}</b>
+                </div>
+                <small>
+                  {hidden ? '••••' : quantity(f.quantity) + ' ' + a.symbol} · {date(f.receivedAt ?? f.at)}
+                </small>
+                <small>
+                  {f.kind === 'transfer'
+                    ? f.match === 'transaction'
+                      ? 'Matched transaction · Original average entry'
+                      : 'Matched destination and amount · Original average entry'
+                    : f.source + ' quote · ' + date(f.quotedAt!)}
+                </small>
+              </div>
+            ))}
+          </div>
+          <small>
+            Times are local. Receipt estimates use the market price when units arrived. A transfer is never
+            counted as a sale.
+          </small>
+        </details>
+      )}
       <details>
         <summary>Trade breakdown</summary>
         {matches.length > 1 &&
@@ -206,7 +276,7 @@ function Entry({ asset: a }: { asset: Asset }) {
           [
             ['Remaining cost', money(b.cost)],
             ['Unrealized P&L', signed(b.gain)],
-            ['Realized P&L · all sales', signed(b.realized)],
+            ['Realized P&L · all sales', signed(realized)],
           ] as const
         ).map(([key, v]) => (
           <div key={key} className="row-between">
@@ -216,7 +286,9 @@ function Entry({ asset: a }: { asset: Asset }) {
         ))}
         <small>
           Purchases include reported fees. Sales keep the average entry of remaining units unchanged.{' '}
-          {b.estimated ? 'Some trades use native USD estimates or a $1 stablecoin conversion. ' : ''}
+          {b.estimated && !hasEstimate
+            ? 'Some trades use native USD estimates or a $1 stablecoin conversion. '
+            : ''}
           {b.shared ? 'The average includes Kraken Earn. Sales cannot be split between spot and Earn.' : ''}
         </small>
       </details>
@@ -227,7 +299,7 @@ function Entry({ asset: a }: { asset: Asset }) {
 export function AssetPerformance({ asset: a }: { asset: Asset }) {
   const { data, hidden, comparison } = useUI()
   const { mode, range } = comparison
-  const positions = a.entries.map((e) => e.p)
+  const positions = comparisonPositions(a, comparison)
   const { series, loading } = useSeries(positions, range)
   const result = performanceFor(positions, data.history, series, range, mode)
   const market = mode === 'price'
@@ -261,7 +333,7 @@ export function AssetPerformance({ asset: a }: { asset: Asset }) {
             {loading
               ? 'Loading history…'
               : !market && !entrySummary(positions)
-                ? 'No matching trade history.'
+                ? 'No matched purchases or priced receipts.'
                 : 'No reliable comparison for this interval.'}
           </small>
         )}
@@ -319,8 +391,8 @@ export function TradeChart({
         </div>
       )}
       <small>
-        Exchange trades only. Includes realized and unrealized changes. Returns use opening value plus
-        purchases.
+        Matched holdings only. Transfers between tracked accounts count once. Returns use opening value plus
+        purchases and external deposits.
       </small>
     </section>
   )

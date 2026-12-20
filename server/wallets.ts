@@ -534,7 +534,13 @@ async function solana(address: string, keys: Keys, warnings: string[], previous:
   return positions
 }
 
-export async function wallet(a: Account, keys: Keys, warnings: string[], cache?: MarketCache) {
+export async function wallet(
+  a: Account,
+  keys: Keys,
+  warnings: string[],
+  cache?: MarketCache,
+  used?: string[],
+) {
   const n = network(a.network)!
   if (n.evm) return evm(n, a.address!, keys, warnings, a.positions, cache)
   if (n.id === 'solana') return solana(a.address!, keys, warnings, a.positions ?? [])
@@ -542,7 +548,7 @@ export async function wallet(a: Account, keys: Keys, warnings: string[], cache?:
   const address = ['cardano', 'injective', 'near'].includes(n.id)
     ? normalizeAddress(n.id, a.address!)
     : a.address!
-  return nativeBalance(n, address, keys, warnings, a.positions, a.bitcoinType)
+  return nativeBalance(n, address, keys, warnings, a.positions, a.bitcoinType, used)
 }
 
 // The Kamino portfolio endpoint reports net USD value after borrowing.

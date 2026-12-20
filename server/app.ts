@@ -1,3 +1,4 @@
+import { clearExchangeLinks } from './transfers.ts'
 import { windows } from '../shared/performance.ts'
 import { priceSeries } from './price-series.ts'
 import { nftLogo, nftImage } from './artwork.ts'
@@ -315,6 +316,7 @@ export async function makeApp(dir: string, password?: string) {
           s.keys[provider] = { key: k, secret }
           for (const account of s.accounts)
             if (account.exchange === provider) {
+              clearExchangeLinks(s.accounts, s.transfers, account)
               delete account.closed
               for (const p of account.positions) {
                 delete p.basis
@@ -399,6 +401,9 @@ export async function makeApp(dir: string, password?: string) {
         const { id: uuid } = z.object({ id }).parse(req.body)
         const { edit, view } = current(req)
         edit((s) => {
+          const removed = s.accounts.find((a) => a.id === uuid)
+          if (removed) clearExchangeLinks(s.accounts, s.transfers, removed)
+          if (s.transfers) delete s.transfers.wallets[uuid]
           s.accounts = s.accounts.filter((a) => a.id !== uuid)
           for (const p of s.history) {
             delete p.values[uuid]

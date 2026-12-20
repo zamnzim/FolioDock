@@ -78,7 +78,7 @@ async function addressStats(address: string, needHistory = false) {
   ])
 }
 
-async function scanBranch(derive: (i: number) => string, deadline: number) {
+async function scanBranch(derive: (i: number) => string, deadline: number, used?: string[]) {
   let total = 0,
     gap = 0,
     index = 0
@@ -102,7 +102,8 @@ async function scanBranch(derive: (i: number) => string, deadline: number) {
           return addressStats(address, true)
         }),
       )
-      for (const row of results) {
+      for (const [j, row] of results.entries()) {
+        if (row.used || row.amount) used?.push(addresses[i + j])
         total += row.amount
         gap = row.used || row.amount ? 0 : gap + 1
       }
@@ -111,11 +112,11 @@ async function scanBranch(derive: (i: number) => string, deadline: number) {
   return total
 }
 
-export async function bitcoinBalance(address: string, type?: BitcoinType) {
+export async function bitcoinBalance(address: string, type?: BitcoinType, used?: string[]) {
   if (!isBitcoinKey(address)) return (await addressStats(address)).amount / 1e8
   const account = bitcoinAccount(address, type)
   const deadline = Date.now() + 90000
-  const receiving = await scanBranch(account.branch(0), deadline)
-  const change = await scanBranch(account.branch(1), deadline)
+  const receiving = await scanBranch(account.branch(0), deadline, used)
+  const change = await scanBranch(account.branch(1), deadline, used)
   return (receiving + change) / 1e8
 }

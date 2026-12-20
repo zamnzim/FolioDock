@@ -26,6 +26,8 @@ import {
 } from '../shared/model.ts'
 import { coinbase, kraken, prices, ProviderError, type Keys } from './providers.ts'
 import type { MarketCache } from './markets.ts'
+import { archive, reconcileTransfers, type Archive } from './transfers.ts'
+import { eligible } from './receipts.ts'
 import { importTrades, type HistoryCache } from './trades.ts'
 import { nftLogo } from './artwork.ts'
 import { monitor, checked } from './health.ts'
@@ -35,6 +37,7 @@ import { stockMint, clearSwapQuote } from './xstocks.ts'
 import { wallet } from './wallets.ts'
 
 export type State = {
+  transfers?: Archive
   minimumUsd?: number
   includeNfts?: boolean
   showNftArtwork?: boolean
@@ -84,8 +87,9 @@ export function portfolioView(s: State) {
     }
     return { ...point, values, nfts, chains }
   })
+  const { transfers, ...visible } = s
   return {
-    ...s,
+    ...visible,
     accounts,
     history,
     keys: Object.keys(s.keys),
@@ -252,25 +256,23 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache, histor
   const selected = s.accounts.filter((a) => !only || a.id === only)
   const previous = new Map(selected.map((a) => [a.id, a.positions]))
   const fresh = new Set<Account>()
+  const empty: Position[] = []
+  const derived = new Map<string, string[]>()
   for (const a of selected) {
     a.attempted = Date.now()
     const warnings: string[] = []
+    const used: string[] = []
+    derived.set(a.id, used)
     try {
       const key = a.exchange && s.keys[a.exchange]
       if (a.exchange && !key) throw new ProviderError('Add a ' + a.exchange + ' key to resume syncing.')
       let positions = a.manualOnly
         ? []
         : a.exchange === 'Coinbase'
-          ? await checked('Coinbase', () => coinbase(key!))
+          ? await checked('Coinbase', () => coinbase(key!, empty))
           : a.exchange === 'Kraken'
             ? await checked('Kraken', () => kraken(key!, warnings))
-            : await wallet(a, s.keys, warnings, cache)
-      if (a.exchange && key && !a.manualOnly) {
-        delete a.closed
-        await importTrades(a, key, positions, warnings, historyCache).catch(() =>
-          warnings.push('Trade history incomplete. Balances are still available.'),
-        )
-      }
+            : await wallet(a, s.keys, warnings, cache, used)
       if (!a.exchange && !a.manualOnly) positions = await supplement(a, s.keys, positions, warnings)
       a.positions = [...positions.filter((p) => p.quantity !== 0), ...a.positions.filter((p) => p.manual)]
       a.warnings = warnings
@@ -346,6 +348,44 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache, histor
     }
   }
   if (fresh.size) {
+    const records = (s.transfers ??= archive())
+    // A transfer can empty a Coinbase account. Keep zero-balance account IDs
+    // only for this import and restrict retail lookups to tracked wallet assets.
+    const tracked = new Set(
+      s.accounts
+        .filter((a) => !a.exchange && !a.manualOnly)
+        .flatMap((a) => a.positions.filter(eligible).map((p) => p.symbol)),
+    )
+    for (const a of fresh)
+      if (a.exchange && s.keys[a.exchange] && !a.manualOnly) {
+        delete a.closed
+        const paid = await importTrades(
+          a,
+          s.keys[a.exchange]!,
+          a.positions,
+          a.warnings,
+          historyCache,
+          a.exchange === 'Coinbase' ? empty.filter((p) => tracked.has(p.symbol)) : [],
+          records.payouts[a.id],
+        ).catch(() => {
+          a.warnings.push('Trade history incomplete. Balances are still available.')
+          return undefined
+        })
+        if (paid) records.payouts[a.id] = paid
+      }
+    await reconcileTransfers(
+      s.accounts,
+      fresh,
+      records,
+      s.keys,
+      cache ?? new Map(),
+      s.history,
+      derived,
+    ).catch(() => {
+      for (const a of fresh)
+        if (!a.exchange && !a.manualOnly)
+          a.warnings.push('Wallet entry history unavailable. Balances are still available.')
+    })
     delete s.pricesUpdated
     record(s)
   }

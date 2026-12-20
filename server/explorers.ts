@@ -16,7 +16,7 @@ function hosts(names: string[], read: (url: string) => Promise<number>): Reader[
   return names.map((name) => () => read('https://' + name))
 }
 
-const blockbooks: Record<string, string> = {
+export const blockbooks: Record<string, string> = {
   bitcoin_cash: 'bch',
   litecoin: 'ltc',
   dogecoin: 'doge',
@@ -29,6 +29,13 @@ const blockbooks: Record<string, string> = {
   komodo: 'kmd',
   zcoin: 'firo',
   zclassic: 'zcl',
+}
+
+export function blockbookHosts(ticker: string) {
+  const nodes = ['blockbook.' + ticker + '.zelcore.io']
+  if (['bch', 'ltc', 'doge', 'zec'].includes(ticker)) nodes.push(ticker + '1.trezor.io')
+  if (ticker === 'grs') nodes.push('blockbook.groestlcoin.org')
+  return nodes
 }
 
 function utxo(id: string, a: string, keys: Keys) {
@@ -48,9 +55,7 @@ function utxo(id: string, a: string, keys: Keys) {
         return num(row.address.balance)
       })
   const ticker = blockbooks[id]
-  const nodes = ['blockbook.' + ticker + '.zelcore.io']
-  if (['bch', 'ltc', 'doge', 'zec'].includes(ticker)) nodes.push(ticker + '1.trezor.io')
-  if (ticker === 'grs') nodes.push('blockbook.groestlcoin.org')
+  const nodes = blockbookHosts(ticker)
   readers.push(
     ...hosts(nodes, async (url) =>
       num((await request(url + '/api/v2/address/' + a + '?details=basic')).balance),
@@ -125,13 +130,13 @@ async function cardano(address: string) {
   return p
 }
 
-async function balance(n: Network, address: string, keys: Keys, type?: BitcoinType) {
+async function balance(n: Network, address: string, keys: Keys, type?: BitcoinType, used?: string[]) {
   const a = encodeURIComponent(address)
   const read = async (unit: number, readers: Reader[]) => (await firstAvailable(n.name, readers)) / unit
   if (Object.hasOwn(blockbooks, n.id)) return read(1e8, utxo(n.id, a, keys))
   switch (n.id) {
     case 'bitcoin':
-      return bitcoinBalance(address, type)
+      return bitcoinBalance(address, type, used)
     case 'ripple':
       return read(
         1e6,
@@ -276,9 +281,10 @@ export async function nativeBalance(
   warnings: string[] = [],
   previous: Position[] = [],
   type?: BitcoinType,
+  used?: string[],
 ): Promise<Position[]> {
   if (n.id === 'near') return nearWallet(address, keys, previous, warnings)
   if (n.id === 'cardano') return [await cardano(address)]
   if (Object.hasOwn(cosmos, n.id)) return cosmosBalance(n, address, warnings, previous)
-  return [coin(n.symbol, await balance(n, address, keys, type), n.name, n.name)]
+  return [coin(n.symbol, await balance(n, address, keys, type, used), n.name, n.name)]
 }

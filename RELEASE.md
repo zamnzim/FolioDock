@@ -1,16 +1,18 @@
-FolioDock 0.7.0 adds **average entry and trade P&L** for Kraken and Coinbase and recovers missing **Robinhood Chain NFT artwork**.
+FolioDock 0.8.0 carries **average entry and P&L from Kraken and Coinbase into tracked wallets**.
 
-- Under **Assets**, choose **Price**, **P&L** or **From entry** and a time range from five minutes to one year. The table keeps percentage changes. Click an asset and expand **Trade breakdown** for average cost by exchange, remaining cost, unrealized gains and realized gains.
-- Select **Trade P&L** on Overview or an exchange page to see how matched positions performed, including buys, sales and reported fees. The balance chart remains available.
-- For Kraken, use **Query Funds**, **Query closed orders & trades** and **Query ledger entries**. For Coinbase, use **View**. Leave trading and withdrawals disabled. Select **Refresh balances** after upgrading.
-- Returns use a moving average on matched spot trades. Missing prices, transfers, rewards and incomplete imports can leave some holdings uncovered. USDC and USDT quotes use an estimated $1 conversion. Review [setup, examples and limitations](https://github.com/zamnzim/FolioDock/blob/v0.7.0/README.md#average-entry-and-trade-pl).
-- Enable **Settings → Show NFT artwork** and open **Assets → NFTs**. If the explorer returns a missing or broken image, FolioDock can read ERC-721 and ERC-1155 metadata on supported EVM networks and retry multiple public IPFS gateways. Artwork stays off by default.
+1. Keep the sending exchange and receiving wallet in the same portfolio. Use **Refresh balances** for the whole portfolio.
+2. Select **Assets → From entry**, open the asset and expand **Wallet receipts**. Check the original exchange average, quantity, source and receipt time. If the purchase is unavailable, a confirmed receipt can use a clearly labeled historical market estimate.
+3. On **Overview**, select **Trade P&L** to see matched holdings together. A transfer between matched accounts counts once, and a withdrawal does not record a sale.
+
+This fixes missing entries caused by withdrawals and includes relevant empty Coinbase accounts when looking up purchases and sends. Use Kraken’s **Query Funds**, **Query closed orders & trades** and **Query ledger entries**, or Coinbase **View**. Leave trading and withdrawals disabled.
+
+Historical coverage varies by provider, network and transaction activity. Missing quotes or incomplete records can leave returns unavailable. See [matching rules, coverage and screenshots](https://github.com/zamnzim/FolioDock/blob/v0.8.0/README.md#wallet-transfers-and-receipt-prices).
 
 ### Upgrade
 
 Back up your volume before starting the new version. Upgrades from versions before 0.5.0 move existing data into **My portfolio**. Restore that backup if you need to return to an earlier version.
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.7.0`.
+Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.8.0`.
 
 ### Install on a server
 

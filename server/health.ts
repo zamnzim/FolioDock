@@ -51,12 +51,17 @@ export function source(url: string) {
     return pathname.endsWith('/assets') ? 'Robinhood stock registry' : 'Robinhood stock prices'
   if (hostname === 'api.kraken.com') {
     if (pathname === '/0/private/TradesHistory') return 'Kraken trades'
+    if (pathname === '/0/private/WithdrawStatus') return 'Kraken withdrawal history'
     if (pathname === '/0/private/Ledgers') return 'Kraken ledger'
     if (pathname === '/0/private/Earn/Allocations') return 'Kraken Earn allocations'
     if (pathname === '/0/private/Earn/Strategies') return 'Kraken Earn strategies'
     return pathname.includes('/private/') ? 'Kraken' : 'Kraken prices'
   }
-  if (hostname === 'api.exchange.coinbase.com' && pathname.endsWith('/stats')) return 'Coinbase price history'
+  if (
+    hostname === 'api.exchange.coinbase.com' &&
+    (pathname.endsWith('/stats') || pathname.endsWith('/candles'))
+  )
+    return 'Coinbase price history'
   if (hostname === 'coins.llama.fi' && pathname.startsWith('/prices/historical/'))
     return 'DefiLlama price history'
   if (hostname === 'api.exchange.coinbase.com' && pathname === '/products') return 'Coinbase Exchange markets'

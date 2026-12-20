@@ -1,3 +1,4 @@
+import { tradingPositions, entrySummary } from '../shared/performance.ts'
 import { locationsOf } from '../shared/locations.ts'
 import {
   dailyPnL,
@@ -76,6 +77,9 @@ export function assets(accounts: Account[], history: Snapshot[]) {
       if (!groups.has(k)) groups.set(k, [])
       groups.get(k)!.push({ p, account })
     }
+  const closed = accounts.flatMap((a) =>
+    a.closed?.length ? tradingPositions([{ ...a, positions: [] }]).map((p) => ({ account: a, p })) : [],
+  )
   const recent = history.filter((s) => s.at >= Date.now() - day - 60000)
   return [...groups]
     .map(([id, entries]) => {
@@ -83,6 +87,15 @@ export function assets(accounts: Account[], history: Snapshot[]) {
       const p = ps.find((x) => x.change != null) ?? ps.find((x) => x.price != null) ?? ps[0]
       const key = priceKey(p)
       const pnl = dailyPnL(ps)
+      const transfers = new Set(
+        ps.flatMap((p) =>
+          (p.basis?.flows ?? []).filter((f) => f.kind === 'transfer' && f.id).map((f) => f.id),
+        ),
+      )
+      const sources = transfers.size
+        ? closed.filter((s) => s.p.basis?.flows?.some((f) => f.id && transfers.has(f.id)))
+        : []
+
       const values =
         p.assetClass === 'stock' && !p.manual && p.price == null
           ? []
@@ -90,6 +103,8 @@ export function assets(accounts: Account[], history: Snapshot[]) {
       return {
         id,
         entries,
+        sources,
+        average: entrySummary(ps)?.average,
         locations: locationsOf(entries),
         values,
         symbol: p.symbol,

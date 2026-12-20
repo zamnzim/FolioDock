@@ -161,10 +161,25 @@ export type TradeMark = [
   purchases: number,
   price: number,
 ]
-export type Basis = { marks: TradeMark[]; estimated?: boolean; shared?: boolean }
+// Flows move units at carrying cost. A random, portfolio-local ID connects both sides.
+// Public addresses and exchange transaction IDs are never part of the browser model.
+export type BasisFlow = {
+  kind: 'withdrawal' | 'transfer' | 'receipt' | 'outgoing'
+  at: number
+  quantity: number
+  cost: number
+  id?: string
+  exchange?: Exchange
+  receivedAt?: number
+  price?: number
+  quotedAt?: number
+  source?: string
+  match?: 'transaction' | 'destination'
+}
+export type Basis = { marks: TradeMark[]; estimated?: boolean; shared?: boolean; flows?: BasisFlow[] }
 export type Position = {
   basis?: Basis
-  basisIssue?: 'history' | 'balance' | 'unsupported'
+  basisIssue?: 'history' | 'balance' | 'unsupported' | 'receipts' | 'quote' | 'ambiguous'
   assetClass?: AssetClass
   tokenId?: string
   tokenDecimals?: number

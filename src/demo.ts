@@ -280,7 +280,64 @@ export function demo(at = Date.now()) {
     accounts: accounts.map((a) => ({
       ...a,
       updated: at,
+      ...(a.id === 'kraken' && {
+        closed: [
+          {
+            symbol: 'BTC',
+            basis: {
+              marks: [
+                [at - 200 * day, 0.3, 18000, 0, 18000, 60000],
+                [at - 150 * day, 0, 0, 0, 18000, 64950],
+              ],
+              flows: [
+                {
+                  kind: 'withdrawal',
+                  exchange: 'Kraken',
+                  id: 'demo-btc',
+                  at: at - 150 * day,
+                  quantity: -0.3,
+                  cost: -18000,
+                  price: 64950,
+                },
+              ],
+            },
+          },
+        ] as Account['closed'],
+      }),
       positions: a.positions.map((p, i): Position => {
+        if (a.id === 'ledger' && p.symbol === 'BTC')
+          return {
+            ...p,
+            basis: {
+              estimated: true,
+              marks: [
+                [at - 150 * day, 0.3, 18000, 0, 0, 64950],
+                [at - 45 * day, 0.432, 28560, 0, 10560, 80000],
+              ],
+              flows: [
+                {
+                  kind: 'transfer',
+                  id: 'demo-btc',
+                  exchange: 'Kraken',
+                  at: at - 150 * day,
+                  receivedAt: at - 150 * day + 120000,
+                  price: 64950,
+                  quantity: 0.3,
+                  cost: 18000,
+                  match: 'transaction',
+                },
+                {
+                  kind: 'receipt',
+                  at: at - 45 * day,
+                  quotedAt: at - 45 * day - 12000,
+                  quantity: 0.132,
+                  cost: 10560,
+                  price: 80000,
+                  source: 'Coinbase',
+                },
+              ],
+            },
+          }
         if (!a.exchange || !p.price || ['USDT', 'USDC', 'DOT'].includes(p.symbol)) return p
         const entry =
           p.symbol === 'ETH' ? (a.exchange === 'Kraken' ? 3120 : 2875) : p.price * (i % 2 ? 1.084 : 0.741)

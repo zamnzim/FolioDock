@@ -44,13 +44,17 @@ async function pages<T>(url: string, field: string) {
   return rows
 }
 
-export async function cosmosBalance(n: Network, address: string, warnings: string[], previous: Position[]) {
-  const [chain, denom, decimals] = cosmos[n.id]
-  const unit = 10 ** decimals
-  const hosts = [...(rest[n.id] ?? [])]
-  const directory = 'rest.cosmos.directory/' + chain
-  if (n.id === 'injective') hosts.splice(1, 0, directory)
+export function cosmosHosts(id: string) {
+  const hosts = [...(rest[id] ?? [])]
+  const directory = 'rest.cosmos.directory/' + cosmos[id][0]
+  if (id === 'injective') hosts.splice(1, 0, directory)
   else hosts.unshift(directory)
+  return hosts
+}
+export async function cosmosBalance(n: Network, address: string, warnings: string[], previous: Position[]) {
+  const [, denom, decimals] = cosmos[n.id]
+  const unit = 10 ** decimals
+  const hosts = cosmosHosts(n.id)
   const a = encodeURIComponent(address)
   const validators = new Map<string, string>()
   const pending = new Map<string, number>()

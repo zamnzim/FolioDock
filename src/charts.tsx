@@ -315,8 +315,7 @@ export function Balance({
 }) {
   const { livePrices, data, route, scope } = useUI()
   const [tradeChart, setTradeChart] = useState(false)
-  const canChart =
-    !section && accounts.some((a) => a.exchange && (a.closed?.length || a.positions.some((p) => p.basis)))
+  const canChart = !section && accounts.some((a) => a.closed?.length || a.positions.some((p) => p.basis))
   const [period, setPeriod] = useState(livePrices ? -1 : 2)
   const [samples, setSamples] = useState<Point[]>([])
   const liveChart = livePrices && period === -1

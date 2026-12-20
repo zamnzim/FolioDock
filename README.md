@@ -1,6 +1,6 @@
 # FolioDock
 
-A self-hosted, read-only dashboard for multiple crypto and DeFi portfolios. Track tokens, tokenized stocks, NFTs, Coinbase and Kraken balances, staking rewards, liquidity pools, daily movers, average entry and trade P&L in one place.
+A self-hosted, read-only dashboard for multiple crypto and DeFi portfolios. Track tokens, tokenized stocks, NFTs, Coinbase and Kraken balances, staking rewards, liquidity pools, daily movers, wallet transfers, average entry and trade P&L in one place.
 
 [Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Portfolios](#managing-portfolios) · [EVM coverage](#all-evm-networks) · [Assets and totals](#assets-and-totals) · [API status](#api-status-and-fallbacks) · [Screenshots](#screenshots) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
 
@@ -17,7 +17,7 @@ A self-hosted, read-only dashboard for multiple crypto and DeFi portfolios. Trac
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.7.0`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.8.0`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
 | Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. You can explore the demo without API keys. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.7.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.7.0) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.7.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.7.0-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.8.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.8.0) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.8.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.8.0-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.7.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.8.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.7.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.8.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.7.0
+  ghcr.io/zamnzim/foliodock:0.8.0
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -211,17 +211,17 @@ A positive minimum also hides unpriced tokens and stocks. An NFT with no market 
 
 1. In **API keys**, use a [Coinbase View key](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-fills) or a Kraken Spot key. On Kraken, keep **Query Funds** for balances and add [**Query closed orders & trades**](https://docs.kraken.com/api-reference/account-data/get-trades-history) and [**Query ledger entries**](https://docs.kraken.com/api-reference/account-data/get-ledgers-info). Keep trading, transfers and withdrawals disabled.
 2. Connect the exchange under **Exchanges** if needed, then select **Refresh balances**. FolioDock checks Kraken’s ledger for [instant purchases and sales](https://support.kraken.com/in/articles/how-to-use-our-api-for-taxes). If Coinbase Advanced fills leave a balance unexplained, it also checks [retail transactions](https://docs.cdp.coinbase.com/coinbase-app/track-apis/transactions) for that asset.
-3. In **Assets**, choose **5m**, **1h**, **24h**, **7d**, **30d**, **90d** or **1y**. Select an asset to see its average entry and covered quantity. Expand **Trade breakdown** for remaining cost, unrealized gains and realized gains across imported sales.
+3. Add any [receiving wallets](#wallet-transfers-and-receipt-prices) to the same portfolio. In **Assets**, choose **5m**, **1h**, **24h**, **7d**, **30d**, **90d** or **1y**. Select an asset to see its average entry and covered quantity. Expand **Trade breakdown** for remaining cost, unrealized gains and realized gains across imported sales.
 
 | View | What the percentage measures |
 | --- | --- |
 | **Price** | The change in the asset’s market price over the selected period. This is the default. |
-| **P&L** | The gain or loss during the period, including sales and reported fees, divided by opening market value plus purchases. Buying more units does not create a gain. |
+| **P&L** | The gain or loss during the period, including sales and reported fees, divided by opening market value plus purchases and external deposits. Buying more units does not create a gain. |
 | **From entry** | The unrealized gain or loss on remaining units divided by their cost. The time range changes the chart. The percentage always uses the current average entry. |
 
 Each exchange has its own moving average. For example, buying two units for $100 each and another for $130 gives an average of $110 before fees. Selling one for $150 realizes $40 and leaves two units at $110 each. Selling the last unit resets the cost for the next purchase. When several exchanges match, the combined average weights each by the quantity still held.
 
-On **Overview** or an exchange page, select **Trade P&L** above the balance chart when matched trades are available. The chart uses the quantities held at each point, including positions sold during the period. The gain equals ending value plus net sale proceeds minus opening value and purchase costs. **Balance** shows the full portfolio value, including deposits and withdrawals.
+On **Overview** or an account page, select **Trade P&L** above the balance chart when matched positions are available. The chart uses the quantities held at each point, including positions sold during the period. The gain equals ending value plus net sale proceeds and external outflows minus opening value, purchase costs and external inflows. **Balance** shows the full portfolio value, including deposits and withdrawals.
 
 | Trade P&L over time | Average entry and sales |
 | :---: | :---: |
@@ -229,10 +229,23 @@ On **Overview** or an exchange page, select **Trade P&L** above the balance char
 
 **Coverage and estimates**
 
-- Only spot purchases and sales that reconcile with the exchange balance qualify. USD is the reporting currency. USDC and USDT trades use an estimated $1 conversion. Some Coinbase retail trades use the reported USD equivalent. Crypto swaps without a supported dollar quote and margin positions are outside this calculation.
-- An asterisk marks partial coverage, such as ETH held both in a wallet and on an exchange. Only covered units contribute to the return. A dash can mean missing permissions, transfers, rewards, an incomplete trade record or a missing price. Kraken Earn can share an average with spot balances. Sales on that combined balance count once in the exchange chart.
+- Exchange purchase prices require spot transactions that reconcile with the balance after withdrawals. USD is the reporting currency. USDC and USDT trades use an estimated $1 conversion. Some Coinbase retail trades use the reported USD equivalent. Crypto swaps without a supported dollar quote and margin positions are outside this calculation.
+- An asterisk marks partial coverage, such as a wallet with incomplete records alongside a matched exchange position. Only covered units contribute to the return. A dash can mean missing permissions, transfers, rewards, an incomplete trade record or a missing price. Kraken Earn can share an average with spot balances. Sales on that combined balance count once in the exchange chart.
 - Public [Kraken](https://docs.kraken.com/api-reference/market-data/get-ohlc-data) and [Coinbase](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles) price history, saved prices and available token or stock references provide comparisons. Market coverage varies by interval. Live quotes update the value of current holdings. Refresh balances to import new trades.
-- Imports are bounded per refresh at 24 pages each for Kraken trades and ledger entries, 30 pages for Coinbase fills, and up to 12 pages per retail account for 24 Coinbase assets. The first Kraken import can take several minutes on large accounts. FolioDock [paces history requests](https://docs.kraken.com/exchange/guides/rest/ratelimits) and can reuse older pages in memory for up to six hours if the newest page is unchanged. If an import fails, check **API keys → API status** and the exchange warnings. Balances remain available. Treat returns as portfolio estimates and keep exchange statements for tax reporting.
+- Imports are bounded per refresh at 24 pages each for Kraken trades and ledger entries, 8 withdrawal status pages, 30 pages for Coinbase fills, and up to 12 pages per retail account for 24 Coinbase assets. The first Kraken import can take several minutes on large accounts. FolioDock [paces history requests](https://docs.kraken.com/exchange/guides/rest/ratelimits) and can reuse older pages in memory for up to six hours if the newest page is unchanged. If an import fails, check **API keys → API status** and the exchange warnings. Balances remain available. Treat returns as portfolio estimates and keep exchange statements for tax reporting.
+
+### Wallet transfers and receipt prices
+
+**After upgrading**, connect the sending exchange and add your receiving wallet to the **same portfolio**. Choose **Refresh balances** for the full portfolio. Go to **Assets → From entry** and click the asset. Expand **Wallet receipts** to see dates, quantities, matched purchases and estimated prices. The app version appears at the bottom of the dashboard.
+
+![A Bitcoin wallet with a matched Kraken transfer and a receipt estimated from a historical Coinbase quote](docs/screenshots/wallet-entry.png)
+
+- **Matched purchase.** FolioDock checks [Kraken withdrawal history](https://docs.kraken.com/api-reference/funding/get-status-of-recent-withdrawals) and [Coinbase sends](https://docs.cdp.coinbase.com/coinbase-app/track-apis/transactions), including relevant Coinbase accounts that now hold zero units. Keep withdrawal permissions disabled. Kraken’s **Query ledger entries** permission covers the withdrawal lookup.
+- **Matching rules.** The asset, amount and available transaction identifiers must agree. When transaction IDs are missing, FolioDock can match a unique destination and amount within a day. If an explorer has no records, withdrawals to a unique verified destination can qualify when they explain the whole balance. The detail shows whether the match used the transaction or destination. A matching ticker alone is insufficient.
+- **Average entry.** A withdrawal carries the moving average at the time of departure. If you buy two ETH for $2,000 each and move one ETH to a wallet when ETH trades at $3,000, both units retain a $2,000 average entry before fees. The transfer realizes no sale. The wallet’s **From entry** return includes gains since purchase. Its **P&L** measures the period in that wallet. The combined return counts the original investment once when both linked sides are included.
+- **Receipt estimate.** If no purchase matches, FolioDock looks up a market price at each confirmed deposit time. It tries a recent saved price, [Coinbase minute candles](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles), available [Kraken candles](https://docs.kraken.com/api-reference/market-data/get-ohlc-data) and [DefiLlama](https://api-docs.defillama.com/) historical quotes within an hour. Supported stock tokens use an available underlying reference bar, which may be from the previous trading day. The receipt and quote times appear in local time. An estimate can differ from what you originally paid.
+- **Coverage.** Wallet history includes supported EVM native and ERC-20 assets via Etherscan, Blockscout or [Routescan](https://docs.routescan.io/getting-started/migrate-from-etherscan), Solana and SPL assets, Bitcoin addresses and derived extended-key addresses, and supported native balances on XRP Ledger, Cardano, NEAR, Cosmos and Blockbook networks. Availability varies by network, provider, account activity and token. **Manual tracking only**, NFTs, separate staking positions and DeFi positions skip wallet history.
+- **Missing entry.** Review the reason in the asset detail and **API keys → API status**. A busy wallet, provider limits, staking rewards, missing prices or a partial history can prevent reconciliation. Automatic scans have a time and page limit. Repeated refreshes can reuse confirmed history for unchanged balances for up to six hours. When a quote is missing, a matched purchase can still show **From entry** even if the period return is unavailable.
 
 ### Staking and liquidity pools
 
@@ -355,7 +368,7 @@ Encrypt backups separately and keep any custom password safe. To restore, stop t
 
 ### Update FolioDock
 
-Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep your original `.env` and data volume. Upgrades from versions before 0.5.0 move existing data into **My portfolio**. To roll back to an older version, restore your pre-upgrade backup. After upgrading, select **Refresh balances** for existing wallets and exchanges to load new coverage and [trade history](#average-entry-and-trade-pl).
+Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep your original `.env` and data volume. Upgrades from versions before 0.5.0 move existing data into **My portfolio**. To roll back to an older version, restore your pre-upgrade backup. After upgrading, select **Refresh balances** for the full portfolio to match [wallet transfers](#wallet-transfers-and-receipt-prices) and load [trade history](#average-entry-and-trade-pl).
 
 - **Docker Compose** — Run `docker compose pull`, then `docker compose up -d --wait` in the same project directory to update `latest`. To stay on a specific release, replace `latest` with its version in `compose.yaml`.
 - **Docker run** — Pull the new image first. Run `docker stop foliodock` and `docker rm foliodock`. Repeat the [run command](#docker-run) with the new tag, the same volume and your original options.
@@ -479,7 +492,7 @@ Public explorers can rate-limit or block requests. Check the account’s sync wa
 
 FolioDock is a single-user application. It stores accounts, keys and history in an AES-256-GCM encrypted file under `/data`, using a key derived with scrypt. The server uses an HTTP-only SameSite session cookie. Sessions expire after 12 hours or a server restart. **Lock portfolio** ends the current browser session. The eye icon only masks amounts on screen.
 
-Address sync sends public addresses to the selected indexers, explorers and RPCs, including fallback providers. Market providers receive asset identifiers. NFT lookups send addresses and collection identifiers to the relevant providers. The server can request [token icons](server/tokens.ts) from xStocks, Robinhood, Jupiter and Kraken. Contacting NFT metadata and artwork hosts for previews requires enabling **Show NFT artwork**. The browser loads the resulting images from FolioDock. Exchanges receive authenticated read requests for balances and trade history. FolioDock saves calculated cost and gain records in the encrypted portfolio. Public price requests omit quantities, trade IDs and exchange credentials. Manual-only wallets skip network lookups. The dashboard API never returns saved API credentials.
+Address sync sends public addresses to the selected indexers, explorers and RPCs, including fallback providers. Market providers receive asset identifiers. NFT lookups send addresses and collection identifiers to the relevant providers. The server can request [token icons](server/tokens.ts) from xStocks, Robinhood, Jupiter and Kraken. Contacting NFT metadata and artwork hosts for previews requires enabling **Show NFT artwork**. The browser loads the resulting images from FolioDock. Exchanges receive authenticated read requests for balances, trade history and transfers. Wallet history providers receive public wallet addresses. Receipt price lookups send the asset identifier and quote interval. The encrypted portfolio stores calculated costs, receipt dates, quantities, quotes and hashed identifiers for matching transfers. The browser receives the calculations and sources. Bitcoin extended keys stay on the server. Public price requests omit quantities, trade IDs and exchange credentials. Manual-only wallets skip network lookups. The dashboard API never returns saved API credentials.
 
 </details>
 

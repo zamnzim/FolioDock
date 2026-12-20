@@ -2983,6 +2983,31 @@ dialog:has(.asset-plot) {
   color: #96dace;
   font-weight: 540;
 }
+.receipt-list {
+  max-height: 224px;
+  overflow: auto;
+  margin: 6px 0 8px;
+}
+.receipt-list > div {
+  padding: 6px 0 9px;
+  border-bottom: 1px solid #293747;
+}
+.receipt-list small,
+.average-unit {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+.receipt-list b:first-child {
+  overflow-wrap: anywhere;
+}
+.receipt-list .row-between {
+  gap: 10px;
+}
+.average-unit {
+  font-size: 11px;
+  margin-top: 3px;
+}
 .basis-card details .row-between {
   margin: 10px auto;
 }

@@ -14,7 +14,7 @@ let previous = 0
 
 export async function krakenRead(
   key: Key,
-  method: 'Balance' | 'Earn/Allocations' | 'Earn/Strategies' | 'TradesHistory' | 'Ledgers',
+  method: 'Balance' | 'Earn/Allocations' | 'Earn/Strategies' | 'TradesHistory' | 'Ledgers' | 'WithdrawStatus',
   params: Record<string, unknown> = {},
 ) {
   const path = '/0/private/' + method
@@ -37,7 +37,12 @@ export async function krakenRead(
     body,
     signal: AbortSignal.timeout(method === 'Balance' ? 12000 : 6000),
   })
-  if (data.error?.length || !data.result || typeof data.result !== 'object' || Array.isArray(data.result))
+  if (
+    data.error?.length ||
+    !data.result ||
+    typeof data.result !== 'object' ||
+    (method !== 'WithdrawStatus' && Array.isArray(data.result))
+  )
     throw new ProviderError('Kraken rejected the request. Check Query Funds and API credentials.')
   return data.result
 }

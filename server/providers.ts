@@ -244,7 +244,7 @@ export function coinbaseJWT(key: Key, path: string) {
     throw new ProviderError('Use the Coinbase ECDSA API private key in PEM format.')
   }
 }
-export async function coinbase(key: Key) {
+export async function coinbase(key: Key, empty?: Position[]) {
   const path = '/api/v3/brokerage/accounts'
   const positions: Position[] = []
   let cursor = ''
@@ -261,7 +261,9 @@ export async function coinbase(key: Key) {
     if (!Array.isArray(data.accounts)) throw new ProviderError('Could not read Coinbase accounts.')
     for (const a of data.accounts) {
       const quantity = num(a.available_balance.value) + num(a.hold?.value ?? 0)
-      if (quantity !== 0) positions.push({ ...coin(a.currency, quantity, 'Coinbase'), id: a.uuid })
+      const account = { ...coin(a.currency, quantity, 'Coinbase'), id: a.uuid }
+      if (quantity !== 0) positions.push(account)
+      else if (empty && a.uuid) empty.push(account)
     }
     if (!data.has_next) return positions
     if (!data.cursor || cursor === data.cursor) break

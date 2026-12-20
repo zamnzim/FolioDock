@@ -86,7 +86,6 @@ export function entrySummary(ps: Position[]) {
 export function tradingPositions(accounts: Account[]): Position[] {
   const result: Position[] = []
   for (const a of accounts) {
-    if (!a.exchange) continue
     const pool = new Set<string>()
     for (const p of a.positions) {
       if (!p.basis) continue
@@ -100,6 +99,7 @@ export function tradingPositions(accounts: Account[]): Position[] {
         pool.add(p.symbol)
       }
     }
+    if (!a.exchange) continue
     for (const { symbol, basis } of a.closed ?? []) {
       result.push({
         symbol,
@@ -131,6 +131,7 @@ function observations(p: Position, history: Snapshot[], series: Series, range: W
   const take = (t: number, v: number) => {
     if (t <= now && t >= start - tolerance[range] && Number.isFinite(v) && v > 0) samples.set(t, v)
   }
+  for (const f of p.basis?.flows ?? []) if (f.price) take(f.at, f.price)
   for (const h of history) take(h.at, h.prices[key])
   for (const [t, v] of series[seriesKey(p)] ?? []) take(t, v)
   if (range === '24h' && p.change != null && p.change > -100 && p.price != null)
@@ -146,6 +147,7 @@ function track(
   range: WindowName,
   mode: Measure,
   now: number,
+  linked: Set<string>,
 ): Track | undefined {
   const start = now - duration[range]
   if (p.quantity < 0 || (p.quantity > 0 && p.price == null)) return
@@ -182,17 +184,34 @@ function track(
   const initial = before[1] * (initialPrice ?? 0)
   const spent = end[4] - before[4]
   const scale = b.shared ? p.quantity / end[1] : 1
-  const base = mode === 'entry' ? end[2] * scale : initial + spent
-  if (base <= 0) return
+  let base = mode === 'entry' ? end[2] * scale : initial + spent
+  // A deposit carries its prior gains into the account. Exclude those gains
+  // from this period's return. For two linked legs, the transfer value cancels
+  // and the original purchase is counted just once in the denominator.
+  const adjustments: Sample[] = []
+  let adjustment = 0,
+    internal = false
+  if (mode === 'pnl')
+    for (const f of b.flows ?? []) {
+      if (f.at <= start || f.at > now || f.kind === 'receipt') continue
+      const paired = !!f.id && linked.has(f.id)
+      const rate = paired ? 0 : (f.price ?? quote(f.at))
+      if (rate == null) return
+      if (paired) internal = true
+      if (f.quantity > 0) base += f.quantity * rate
+      adjustment += f.quantity * rate - f.cost
+      adjustments.push([f.at, adjustment])
+    }
+  if (base <= 0 && !internal) return
   const opening = before[3] + initial - before[2]
   for (const m of b.marks) if (m[0] > start && m[0] <= now) times.push(m[0])
   const read = (t: number) => {
     const m = at(b, t)
     // Mark the remaining units at the market quote. A trade price is only a fallback.
-    const price = m[1] === 0 ? 0 : (quote(t) ?? (m[0] === t && t !== start ? m[5] : undefined))
+    const price = m[1] === 0 ? 0 : (quote(t) ?? (m[0] === t && t !== start && m[5] > 0 ? m[5] : undefined))
     if (price == null) return
     const open = m[1] * price - m[2]
-    return mode === 'entry' ? open * scale : m[3] + open - opening
+    return mode === 'entry' ? open * scale : m[3] + open - opening - (prior(adjustments, t)?.[1] ?? 0)
   }
   const delta = read(now)
   if (delta == null) return
@@ -207,7 +226,23 @@ export function performanceFor(
   mode: Measure,
   now = Date.now(),
 ) {
-  const lines = ps.map((p) => track(p, history, series, range, mode, now)).filter((p): p is Track => !!p)
+  const sent = new Set<string>(),
+    received = new Set<string>()
+  if (mode === 'pnl')
+    for (const p of ps)
+      for (const f of p.basis?.flows ?? [])
+        if (f.id && f.at > now - duration[range] && f.at <= now) {
+          if (f.kind === 'withdrawal') sent.add(f.id)
+          if (f.kind === 'transfer') received.add(f.id)
+        }
+  const linked = new Set([...sent].filter((id) => received.has(id)))
+  // If one side lacks an opening price, retry the other as an external flow.
+  let tracks = ps.map((p) => track(p, history, series, range, mode, now, linked))
+  let retry = false
+  for (const [i, t] of tracks.entries())
+    if (!t) for (const f of ps[i].basis?.flows ?? []) if (f.id && linked.delete(f.id)) retry = true
+  if (retry) tracks = ps.map((p) => track(p, history, series, range, mode, now, linked))
+  const lines = tracks.filter((p): p is Track => !!p)
   const base = total(lines.map((t) => t.base)),
     quantity = total(lines.map((t) => t.quantity))
   const delta = base > 0 ? total(lines.map((t) => t.delta)) : null

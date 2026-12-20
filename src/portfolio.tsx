@@ -1,4 +1,4 @@
-import { ComparisonBar, compareAssets, useSeries } from './performance.tsx'
+import { ComparisonBar, compareAssets, comparisonPositions, useSeries } from './performance.tsx'
 import { useState } from 'react'
 import {
   Coins,
@@ -132,7 +132,7 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
     .filter((a) => (a.name + ' ' + a.symbol).toLowerCase().includes(query.trim().toLowerCase()))
   const { series, loading } = useSeries(
     matches
-      .flatMap((a) => a.entries.map((e) => e.p))
+      .flatMap((a) => comparisonPositions(a, comparison))
       .filter((p) => mode === 'price' || p.basis)
       .filter((p) => range !== '24h' || (mode === 'pnl' && p.change == null)),
     range,
@@ -241,9 +241,7 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
               {mode === 'entry'
                 ? 'Unrealized return vs. average entry. The interval changes the chart.'
                 : 'Return on opening value plus purchases, including sales and fees.'}{' '}
-              {loading
-                ? 'Loading prices…'
-                : '* Partial coverage. A dash means the trade history or price is incomplete.'}
+              {loading ? 'Loading prices…' : '* Partial coverage. Open an asset for sources and estimates.'}
             </div>
           )}
         </>
@@ -303,6 +301,9 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
                   </td>
                   <td>
                     <Quote amount={a.price} />
+                    {mode === 'entry' && !hidden && a.average != null && (
+                      <small className="average-unit">Avg. {money(a.average)}</small>
+                    )}
                   </td>
                   <td>
                     {hidden && mode !== 'price' ? (

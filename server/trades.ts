@@ -1,18 +1,55 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
-import { type Account, type Basis, type Position, type TradeMark, isKrakenEarn } from '../shared/model.ts'
+import {
+  type Account,
+  type Basis,
+  type Position,
+  type TradeMark,
+  type BasisFlow,
+  type Exchange,
+  isKrakenEarn,
+} from '../shared/model.ts'
 import { coinbaseJWT, request, type Key } from './providers.ts'
 import { krakenRead, symbolOf } from './kraken.ts'
 import { report } from './health.ts'
 import { stockSymbols } from './tokens.ts'
 
 // A positive quantity is a purchase. USD includes buy fees and is net of sell fees.
-export type Fill = { symbol: string; at: number; qty: number; usd: number; estimated?: boolean }
-const close = (a: number, b: number) => Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * 1e-8
+export type Route = { tx?: string; destination?: string; network?: string; reference?: string }
+export type Payout = Route & {
+  id: string
+  exchange: Exchange
+  at: number
+  symbol: string
+  qty: number
+  usd: number
+  estimated?: boolean
+}
+// Normalize hexadecimal hashes only. Preserve case for base58 Solana and Bitcoin identifiers.
+export function fingerprint(raw: unknown, tx = false) {
+  if (typeof raw !== 'string' || raw.length < 5 || raw.length > 256 || raw.includes('...')) return
+  let id = raw.trim()
+  if (/^(0x)?[0-9a-f]{64}$/i.test(id) && tx) id = id.replace(/^0x/i, '').toLowerCase()
+  if (/^0x[0-9a-f]{40}$/i.test(id) && !tx) id = id.toLowerCase()
+  return createHash('sha256').update(id).digest('hex')
+}
+export type Fill = {
+  symbol: string
+  at: number
+  qty: number
+  usd: number
+  estimated?: boolean
+  flow?: BasisFlow
+  route?: Route
+}
+export const close = (a: number, b: number) => Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * 1e-8
 const dollar = new Set(['USD', 'USDC', 'USDT'])
 const valid = (n: number) => Number.isFinite(n) && n > 0
 const usable = (f: Fill) =>
-  valid(f.at) && f.at <= Date.now() + 60000 && valid(Math.abs(f.qty)) && valid(f.usd)
+  valid(f.at) &&
+  f.at <= Date.now() + 60000 &&
+  valid(Math.abs(f.qty)) &&
+  (valid(f.usd) || (f.qty < 0 && f.usd === 0 && !!f.flow))
 const ticker = (symbol: string) => {
   const stock = symbol.replace(/\.T$/, '').replace(/X$/, 'x')
   return stockSymbols.has(stock) ? stock : symbolOf(symbol)
@@ -25,27 +62,32 @@ export function costBasis(fills: Fill[], held: number): Basis | undefined {
     purchases = 0,
     estimated = false
   const marks: TradeMark[] = []
+  const flows: BasisFlow[] = []
   for (const f of fills.slice().sort((a, b) => a.at - b.at)) {
     if (!usable(f)) return
     estimated ||= !!f.estimated
     if (f.qty > 0) {
       cost += f.usd
-      purchases += f.usd
+      if (f.flow) flows.push({ ...f.flow, cost: f.usd })
+      if (f.flow?.kind !== 'transfer') purchases += f.usd
       qty += f.qty
     } else {
       const sold = -f.qty
       if (!qty || (qty < sold && !close(qty, sold))) return
       const full = close(qty, sold)
       const released = full ? cost : (cost / qty) * sold
-      realized += f.usd - released
+      if (f.flow) {
+        if (f.flow.quantity >= 0 || !valid(-f.flow.quantity) || -f.flow.quantity > sold * (1 + 1e-8)) return
+        flows.push({ ...f.flow, cost: -released })
+      } else realized += f.usd - released
       cost = full ? 0 : cost - released
       qty = full ? 0 : qty - sold
     }
     if (![cost, qty, purchases, realized].every(Number.isFinite)) return
-    marks.push([f.at, qty, cost, realized, purchases, f.usd / Math.abs(f.qty)])
+    marks.push([f.at, qty, cost, realized, purchases, f.flow ? (f.flow.price ?? 0) : f.usd / Math.abs(f.qty)])
   }
   if (!marks.length || !close(qty, held)) return
-  return { marks, ...(estimated && { estimated: true }) }
+  return { marks, ...(flows.length && { flows }), ...(estimated && { estimated: true }) }
 }
 
 type Row = Record<string, any>
@@ -129,6 +171,72 @@ function krakenFill(t: Row): Fill | undefined {
   }
 }
 
+function withdrawal(
+  symbol: string,
+  at: number,
+  net: number,
+  fee: number,
+  exchange: Exchange,
+  route: Route,
+): Fill {
+  return {
+    symbol,
+    at,
+    qty: -(net + fee),
+    usd: 0,
+    route,
+    flow: { kind: 'withdrawal', at, quantity: -net, cost: 0, exchange, id: randomUUID() },
+  }
+}
+
+// A read-only Query ledger entries key also covers WithdrawStatus. Only the joined
+// asset, payout amount and fingerprints leave this part of the import.
+async function withdrawalRoutes(
+  key: Key,
+  ledger: Map<string, Row>,
+  throttle: () => Promise<void>,
+  warnings: string[],
+) {
+  const needed = new Set(
+    [...ledger.values()]
+      .filter((r) => r.type === 'withdrawal' && r.refid && Number(r.amount) < 0 && ticker(r.asset) !== 'USD')
+      .map((r) => r.refid),
+  )
+  const routes = new Map<string, Route>()
+  let cursor: string | boolean = true
+  try {
+    for (let i = 0; needed.size && i < 8; i++) {
+      await throttle()
+      const data = await krakenRead(key, 'WithdrawStatus', { cursor, limit: 100 })
+      const rows = Array.isArray(data) ? data : data.withdrawals
+      if (!Array.isArray(rows)) throw incomplete()
+      for (const w of rows) {
+        if (!needed.has(w.refid) || w.status !== 'Success') continue
+        const leg = [...ledger.values()].find((r) => r.refid === w.refid && r.type === 'withdrawal')
+        if (!leg || ticker(w.asset) !== ticker(leg.asset)) continue
+        routes.set(w.refid, {
+          tx: fingerprint(w.txid, true),
+          destination: fingerprint(w.info),
+          network: typeof w.method === 'string' ? w.method.slice(0, 96) : undefined,
+        })
+        needed.delete(w.refid)
+      }
+      if (
+        typeof data.cursor !== 'string' ||
+        !data.cursor ||
+        data.cursor === cursor ||
+        data.cursor.length > 4096
+      )
+        break
+      cursor = data.cursor
+    }
+  } catch {
+    report('Kraken withdrawal history', 'Incomplete withdrawal records')
+    warnings.push('Kraken withdrawal details unavailable. Wallet entries may use receipt prices.')
+  }
+  return routes
+}
+
 // Kraken's instant purchases have spend/receive legs in the ledger. Some
 // exchange fills also have ledger legs. Use only one record per reference.
 function ledgerFills(
@@ -136,17 +244,28 @@ function ledgerFills(
   trades: Map<string, Fill>,
   unmatched: Set<string>,
   useLedgerTrades: boolean,
+  routes: Map<string, Route>,
 ) {
   const groups = new Map<string, Row[]>()
   for (const row of entries.values()) {
-    if (!row?.refid || !row.asset) continue
-    if (
-      ['deposit', 'withdrawal'].includes(row.type) &&
-      Number(row.amount) !== 0 &&
-      !dollar.has(ticker(row.asset))
-    ) {
-      unmatched.add(ticker(row.asset))
+    if (!row?.asset) continue
+    const symbol = ticker(row.asset)
+    if (row.type === 'withdrawal' && symbol !== 'USD' && Number(row.amount) < 0) {
+      const net = -Number(row.amount),
+        fee = Number(row.fee || 0)
+      if (!row.refid || !valid(net) || !Number.isFinite(fee) || fee < 0) unmatched.add(symbol)
+      else
+        trades.set(
+          'withdrawal:' + row.refid,
+          withdrawal(symbol, Math.round(row.time * 1000), net, fee, 'Kraken', {
+            ...routes.get(row.refid),
+            reference: fingerprint(row.refid),
+          }),
+        )
+      continue
     }
+    if (row.type === 'deposit' && Number(row.amount) !== 0 && symbol !== 'USD') unmatched.add(symbol)
+    if (!row.refid) continue
     if (!['trade', 'spend', 'receive', 'sale', 'purchase'].includes(row.type)) continue
     const group = groups.get(row.refid) ?? []
     group.push(row)
@@ -183,8 +302,10 @@ async function krakenHistory(key: Key, warnings: string[], unmatched: Set<string
   }
   const trades = new Map<string, Fill>()
   let available = false
+  let emptyHistory = false
   try {
     const raw = await krakenPages(key, 'TradesHistory', throttle, cache)
+    emptyHistory = raw.size === 0
     for (const [id, row] of raw) {
       const f = krakenFill(row)
       if (f) trades.set(id, f)
@@ -197,7 +318,8 @@ async function krakenHistory(key: Key, warnings: string[], unmatched: Set<string
   }
   try {
     const ledger = await krakenPages(key, 'Ledgers', throttle, cache)
-    ledgerFills(ledger, trades, unmatched, !available)
+    const routes = await withdrawalRoutes(key, ledger, throttle, warnings)
+    ledgerFills(ledger, trades, unmatched, !available || emptyHistory, routes)
     available = true
   } catch {
     report('Kraken ledger', 'Incomplete ledger')
@@ -270,7 +392,33 @@ async function retail(key: Key, p: Position, unmatched: Set<string>) {
     })
     for (const row of data.data) {
       if (row.status !== 'completed' || row.amount?.currency !== p.symbol) continue
-      if (['send', 'receive', 'transfer'].includes(row.type)) unmatched.add(p.symbol)
+      if (['send', 'receive', 'transfer', 'crypto_send', 'crypto_receive'].includes(row.type)) {
+        const debit = -Number(row.amount.amount)
+        if (!row.id || !valid(debit)) {
+          unmatched.add(p.symbol)
+          continue
+        }
+        const net = row.network?.transaction_amount
+        const fee = row.network?.transaction_fee
+        const sent =
+          net?.currency === p.symbol && valid(Math.abs(Number(net.amount)))
+            ? Math.abs(Number(net.amount))
+            : debit - (fee?.currency === p.symbol ? Math.abs(Number(fee.amount)) : 0)
+        if (!valid(sent) || sent > debit * (1 + 1e-8)) {
+          unmatched.add(p.symbol)
+          continue
+        }
+        fills.set(
+          row.id,
+          withdrawal(p.symbol, Date.parse(row.created_at), sent, Math.max(0, debit - sent), 'Coinbase', {
+            tx: fingerprint(row.network?.hash, true),
+            destination: fingerprint(row.to?.address),
+            reference: fingerprint(row.id),
+            network: typeof row.network?.name === 'string' ? row.network.name.slice(0, 96) : undefined,
+          }),
+        )
+        continue
+      }
       // Advanced trades are already supplied by List Fills.
       if (!['buy', 'sell'].includes(row.type)) continue
       const amount = row[row.type]?.total ?? row.native_amount
@@ -301,7 +449,7 @@ async function coinbaseHistory(key: Key, positions: Position[], warnings: string
   const combined = fills ?? []
   const targets = positions.filter(
     (p) =>
-      !dollar.has(p.symbol) &&
+      p.symbol !== 'USD' &&
       !costBasis(
         combined.filter((f) => f.symbol === p.symbol),
         p.quantity,
@@ -329,7 +477,9 @@ export async function importTrades(
   positions: Position[],
   warnings: string[],
   cache?: HistoryCache,
-) {
+  empty: Position[] = [],
+  previous: Payout[] = [],
+): Promise<Payout[] | undefined> {
   for (const p of positions) {
     delete p.basis
     delete p.basisIssue
@@ -339,12 +489,13 @@ export async function importTrades(
   const fills =
     a.exchange === 'Kraken'
       ? await krakenHistory(key, warnings, unmatched, cache)
-      : await coinbaseHistory(key, exchange, warnings, unmatched)
+      : await coinbaseHistory(key, [...exchange, ...empty], warnings, unmatched)
   const groups = new Map<string, Fill[]>()
   for (const f of fills ?? []) {
     if (!groups.has(f.symbol)) groups.set(f.symbol, [])
     groups.get(f.symbol)!.push(f)
   }
+  const outgoing: Payout[] = []
   a.closed = []
   for (const symbol of new Set([...groups.keys(), ...exchange.map((p) => p.symbol)])) {
     if (symbol === 'USD') continue
@@ -352,6 +503,37 @@ export async function importTrades(
     const held = ps.reduce((n, p) => n + p.quantity, 0)
     const history = groups.get(symbol) ?? []
     const book = !unmatched.has(symbol) && costBasis(history, held)
+    if (book) {
+      const routes = new Map(history.filter((f) => f.route && f.flow?.id).map((f) => [f.flow!.id!, f]))
+      for (const flow of book.flows ?? []) {
+        const event = flow.id && routes.get(flow.id)
+        if (!event || !event.route || !flow.id) continue
+        // Recent withdrawal details can expire before the ledger. Retain a previously
+        // verified route only for the identical debit on this same exchange account.
+        const prior = event.route.reference
+          ? previous.find(
+              (p) =>
+                p.reference === event.route?.reference &&
+                p.exchange === a.exchange &&
+                p.symbol === symbol &&
+                p.at === flow.at &&
+                close(p.qty, -flow.quantity),
+            )
+          : undefined
+        if (!event.route.tx && !event.route.destination && !prior) continue
+        const route = event.route.tx || event.route.destination ? event.route : prior!
+        outgoing.push({
+          ...route,
+          id: flow.id,
+          at: flow.at,
+          exchange: a.exchange!,
+          symbol,
+          qty: -flow.quantity,
+          usd: (-flow.cost * flow.quantity) / event.qty,
+          estimated: book.estimated,
+        })
+      }
+    }
     if (!ps.length) {
       if (book) a.closed.push({ symbol, basis: book })
       continue
@@ -367,4 +549,5 @@ export async function importTrades(
             : 'unsupported'
     }
   }
+  return fills ? outgoing : undefined
 }

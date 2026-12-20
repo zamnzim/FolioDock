@@ -60,6 +60,16 @@ try {
   assert.doesNotMatch(await page.locator('dialog').innerText(), /[+-]\$/)
   await click('Close')
   await click('From entry')
+  const btcRow = page.locator('tbody tr').filter({ has: page.getByText('BTC', { exact: true }) })
+  assert.match(await btcRow.locator('.average-unit').innerText(), /Avg\./)
+  await btcRow.click()
+  await page.locator('dialog .receipt-details summary').click()
+  const receiptText = await page.locator('dialog .receipt-list').innerText()
+  assert.match(receiptText, /Matched transaction/)
+  assert.match(receiptText, /Receipt estimate/)
+  assert.match(receiptText, /60,000/)
+  assert.match(receiptText, /80,000/)
+  await click('Close')
   const entry = (2875 * 1.42 + 3120 * 0.74) / 2.16
   assert.match(
     await ethRow.locator('td').nth(2).innerText(),

@@ -74,12 +74,12 @@ export const keyInfo: Record<Provider, { detail: string; hint: string; url: stri
   },
   Coinbase: {
     detail: 'Advanced Trade balances',
-    hint: 'Create a Coinbase App ECDSA key with View permission only. FolioDock reads balances, fills and purchases for average entry. Paste the key name and matching private key.',
+    hint: 'Create a Coinbase App ECDSA key with View permission only. FolioDock reads balances, trades and sends to match wallet transfers. Paste the key name and matching private key.',
     url: 'https://portal.cdp.coinbase.com/access/api',
   },
   Kraken: {
     detail: 'Spot and Earn balances',
-    hint: 'Use Query Funds for balances and Earn. For average entry, also allow Query closed orders & trades and Query ledger entries. Keep trading, transfers and withdrawals disabled.',
+    hint: 'Use Query Funds for balances and Earn. For average entry, also allow Query closed orders & trades and Query ledger entries. These read permissions cover withdrawal history. Keep trading, transfers and withdrawals disabled.',
     url: 'https://pro.kraken.com/app/settings/api',
   },
   Helius: {

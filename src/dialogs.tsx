@@ -1182,7 +1182,7 @@ function Content({ m }: { m: Modal }) {
     case 'holding':
       return <Manual a={m.account} p={m.position} />
     case 'asset': {
-      const ids = new Set(m.asset.entries.map((entry) => entry.account.id))
+      const ids = new Set([...m.asset.entries, ...m.asset.sources].map((entry) => entry.account.id))
       const a = assets(
         filterAccounts(
           data.accounts.filter((account) => ids.has(account.id)),
