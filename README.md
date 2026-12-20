@@ -17,7 +17,7 @@ A self-hosted, read-only crypto and DeFi dashboard. Each user can manage multipl
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.11.0`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.11.1`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds the user directory, server settings and encrypted accounts. |
 | Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. An optional [per-user proxy](#outbound-proxy) can route these requests. The demo uses sample data. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.11.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.11.0) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.11.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.11.0-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.11.1 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.11.1) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.11.1-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.11.1-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.11.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.11.1-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.11.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.11.1` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.11.0
+  ghcr.io/zamnzim/foliodock:0.11.1
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -208,7 +208,15 @@ Open your avatar → **Server Settings** as the administrator. Choose a mode and
 | **Invite only** | Anyone with a valid single-use invitation code. |
 | **Closed** | Nobody. Existing users can still sign in. |
 
-In **Invite only** mode, select **Generate invite code**. Copy the code while it is visible and share it privately. Each code expires after seven days and works once. Use the trash icon to revoke an unused code. Switching away from **Invite only** revokes all remaining invitations.
+In **Invite only** mode, select **Generate invite code** and confirm your identity. Choose **Copy invite link** and send it privately. The recipient opens the **Create account** page with the invitation code filled in. This works with either demo setting. If clipboard access is unavailable, select and copy the displayed link manually. **Copy code** is available for people who prefer to enter it themselves.
+
+| Administrator | Recipient |
+| --- | --- |
+| ![Generated invitation with link and code copy buttons](docs/screenshots/invite-link.png) | ![Sign-up form with a sample invitation code prefilled](docs/screenshots/invite-signup.png) |
+
+The link and code share one invitation. Opening the link does not redeem it. A successful registration uses it once. Unused invitations expire after seven days. Save the link before choosing **Done** because only a digest is kept. To replace a lost link, revoke its invitation with the trash icon and generate another. Switching away from **Invite only** revokes all unused invitations.
+
+Links use [`FOLIODOCK_ORIGIN`](#configuration) when set, otherwise the address in your browser. Check that the recipient can reach that address, especially if you administer FolioDock through localhost or a tunnel. The code goes in the [URL fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment), which browsers omit from the initial HTTP request. FolioDock clears it from the address bar and submits it only when the recipient creates their account. If you reload, reopen the original invitation to fill in the code again.
 
 **Display demo portfolio** is off by default. Enable it to show a clearly labeled sample dashboard to signed-out visitors. The upper-right controls reflect the registration policy. The demo uses sample holdings and prices, with no access to saved portfolios, credentials or provider accounts.
 
@@ -395,7 +403,7 @@ EVM token and DeFi lookups can fall back from DeBank to Zerion and then to explo
 | Setting in `.env` | Default | Purpose |
 | --- | --- | --- |
 | `FOLIODOCK_TRUSTED_PROXIES` | Empty | Optional comma-separated list of exact private proxy origins including scheme and port. Public proxy addresses work without this setting. |
-| `FOLIODOCK_ORIGIN` | Empty | Public origin for passkeys, including any nonstandard port, e.g. `https://folio.example.com`. An HTTPS origin also enables secure cookies. |
+| `FOLIODOCK_ORIGIN` | Empty | Public origin for invitation links and passkeys, including any nonstandard port, e.g. `https://folio.example.com`. An HTTPS origin also enables secure cookies. |
 | `SECURE_COOKIE` | `false` | Set to `true` for HTTPS-only access. |
 
 Set the image tag and host port directly in `compose.yaml` or the `docker run` command. For example, `8080:3000` uses host port 8080 and keeps the container on port 3000. Run `docker compose up -d` to apply changes to a Compose deployment.

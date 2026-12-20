@@ -92,7 +92,16 @@ test('Admin-only settings and invitation digests persist. Multiple people cannot
     400,
   )
   await admin.ok('server', { action: 'save', settings, ticket: await admin.ticket() })
-  const invitation = await admin.ok('server', { action: 'invite', ticket: await admin.ticket() })
+  const originalOrigin = process.env.FOLIODOCK_ORIGIN
+  process.env.FOLIODOCK_ORIGIN = 'https://public.example.org:8443/'
+  let invitation
+  try {
+    invitation = await admin.ok('server', { action: 'invite', ticket: await admin.ticket() })
+    assert.equal(invitation.inviteOrigin, 'https://public.example.org:8443')
+  } finally {
+    if (originalOrigin === undefined) delete process.env.FOLIODOCK_ORIGIN
+    else process.env.FOLIODOCK_ORIGIN = originalOrigin
+  }
   const code = invitation.code
   assert.ok(code.length >= 32)
   assert.ok(!readFileSync(join(dir, 'users.json'), 'utf8').includes(code))

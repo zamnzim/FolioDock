@@ -26,6 +26,7 @@ import '@fontsource-variable/geist'
 import './style.css'
 import './account.css'
 import type { PublicAccess } from '../shared/identity.ts'
+import { isSignupLink, takeInvitation } from './invitations.ts'
 import { UserMenu } from './account.tsx'
 import { Dashboard, Accounts, Holdings } from './portfolio.tsx'
 import { Dialog, KeysPage, LockScreen, PortfolioAvatar, ProjectLinks } from './dialogs.tsx'
@@ -42,7 +43,7 @@ const pages = [
   { id: 'exchanges', title: 'Exchanges', icon: Landmark },
   { id: 'keys', title: 'API keys', icon: KeyRound },
 ]
-const path = () => location.hash.slice(1) || 'overview'
+const path = () => (isSignupLink() ? 'overview' : location.hash.slice(1) || 'overview')
 function Tide() {
   return (
     <svg className="tide" viewBox="0 0 240 175" preserveAspectRatio="none" aria-hidden="true">
@@ -82,6 +83,7 @@ function Tide() {
 const empty: Data = { accounts: [], history: [], keys: [], interval: 0, busy: false }
 function App() {
   const [route, setRoute] = useState(path)
+  const [invitation, setInvitation] = useState<string>()
   const [comparison, setComparison] = useState<Comparison>({ mode: 'price', range: '24h' })
   const [networkFilter, setNetworkFilter] = useState('')
   const [live, setLive] = useState<Data | null>(null)
@@ -224,10 +226,17 @@ function App() {
     [apply, go],
   )
   useEffect(() => {
+    const code = takeInvitation()
+    if (code !== undefined) setInvitation(code)
     void load()
   }, [load])
   useEffect(() => {
-    if (live || demo || !access.demoAvailable || loading) return
+    if (live && invitation !== undefined) {
+      setInvitation(undefined)
+      notify('Already signed in. Open the invitation in a private window to register.')
+      return
+    }
+    if (live || demo || invitation !== undefined || !access.demoAvailable || loading) return
     let cancelled = false
     import('./demo.ts')
       .then(({ demo }) => {
@@ -237,7 +246,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [!!live, demo, access.demoAvailable, loading])
+  }, [!!live, demo, access.demoAvailable, loading, invitation])
   useEffect(() => {
     if (loading) return
     const quotes = livePrices && !!live && !offline && !data.busy
@@ -277,6 +286,9 @@ function App() {
   }, [load, demo, offline, data.busy, livePrices, data.portfolioId, apply, loading])
   useEffect(() => {
     const navigate = () => {
+      const code = takeInvitation()
+      setInvitation(code)
+      if (code !== undefined) setSample(null)
       setModal(null)
       setMobile(false)
       setRoute(path())
@@ -368,6 +380,7 @@ function App() {
   const picker =
     options.length > 0 ? <NetworkSelect options={options} selected={scope} choose={setNetworkFilter} /> : null
   function accept(result: Data) {
+    setInvitation(undefined)
     inFlight.current++
     apply(result)
   }
@@ -392,7 +405,8 @@ function App() {
     return (
       <UI.Provider value={ui}>
         <LockScreen
-          loading={loading || (!offline && access.demoAvailable)}
+          invitation={invitation}
+          loading={loading || (!offline && access.demoAvailable && invitation === undefined)}
           offline={offline}
           retry={() => void load()}
         />

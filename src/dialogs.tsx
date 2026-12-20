@@ -758,10 +758,12 @@ export function ProjectLinks() {
   )
 }
 export function LockScreen({
+  invitation,
   loading,
   offline,
   retry,
 }: {
+  invitation?: string
   loading: boolean
   offline: boolean
   retry: () => void
@@ -787,7 +789,7 @@ export function LockScreen({
         ) : access.setupRequired ? (
           <SetupWizard />
         ) : (
-          <AccessForm />
+          <AccessForm key={invitation} signup={invitation !== undefined} invitation={invitation} />
         )}
         <ProjectLinks />
       </section>

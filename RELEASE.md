@@ -1,12 +1,12 @@
-FolioDock 0.11.0 adds **registration controls, single-use invitations, browser setup, an optional public demo and per-user proxy settings**.
+FolioDock 0.11.1 adds **copyable invitation links**.
 
-- Administrators can open **Server Settings** to choose **Open**, **Invite only** or **Closed** registration. Invitations expire after seven days and can be revoked.
-- **Display demo portfolio** is off by default. When enabled, visitors see a sample portfolio with sign-in and registration options that reflect your policy.
-- Everyone can configure their own HTTP or HTTPS proxy in **Proxy Settings**. Credentials are encrypted with the account. Portfolio requests stop if the proxy is unavailable.
+1. Open **Server Settings**, enable **Invite only** and save.
+2. Choose **Generate invite code** and verify your identity.
+3. Choose **Copy invite link** and send it privately. Recipients land on **Create account** with their code filled in, even when the public demo is enabled. You can still copy the code separately.
 
-The sidebar and sign-in screen also link to [GitHub](https://github.com/zamnzim/FolioDock) and [Report an issue](https://github.com/zamnzim/FolioDock/issues).
+Each invitation allows one registration and expires after seven days. Opening the link does not use the invitation. Revoking the invitation disables both the link and the code. The code is removed from the address bar when FolioDock loads.
 
-See [registration and invitations](https://github.com/zamnzim/FolioDock/blob/v0.11.0/README.md#registration-and-demo) and [outbound proxy setup](https://github.com/zamnzim/FolioDock/blob/v0.11.0/README.md#outbound-proxy).
+For servers behind a reverse proxy, set `FOLIODOCK_ORIGIN` to the public HTTPS origin. Otherwise, generate the invitation from the address your recipient can reach. See the [invitation guide](https://github.com/zamnzim/FolioDock/blob/v0.11.1/README.md#registration-and-demo).
 
 ### Upgrade
 
@@ -19,7 +19,7 @@ docker compose up -d --wait
 
 Existing accounts skip setup. Sign in with your current credentials. FolioDock no longer reads `FOLIODOCK_PASSWORD`. Remove the old variable once you have saved your password securely. Keep the `.env` file for Compose.
 
-**Registration remains open on upgrade.** Restrict server access until you select your preferred policy in **Server Settings**. If you unexpectedly see setup on an existing installation, check your data volume before continuing.
+Upgrades from 0.11.0 keep your registration policy and active invites. Earlier versions default to open registration. Review **Server Settings** before exposing the server. If you unexpectedly see setup, check your data volume before continuing.
 
 ### New installation
 
@@ -33,6 +33,6 @@ docker compose exec foliodock cat /data/setup-code
 
 Open http://localhost:3000 on the Docker host or use an SSH tunnel. Enter the one-time code, choose the administrator username and password, and configure registration and demo visibility. Keep the password safe. It cannot be reset.
 
-For an offline install, download the archive for your architecture and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with `0.11.0` and use `docker compose up -d --pull never --wait`.
+For an offline install, download the archive for your architecture and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with `0.11.1` and use `docker compose up -d --pull never --wait`.
 
-See the [deployment guide](https://github.com/zamnzim/FolioDock/blob/v0.11.0/README.md) for Docker run, proxy permissions, backups and screenshots.
+See the [deployment guide](https://github.com/zamnzim/FolioDock/blob/v0.11.1/README.md) for Docker run, proxy permissions, backups and screenshots.

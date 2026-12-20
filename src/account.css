@@ -211,6 +211,21 @@
   gap: 9px;
   border-radius: 12px;
 }
+.invite-result input {
+  font: inherit;
+  font-size: 12px;
+  min-width: 0;
+  width: 100%;
+  color: #c5e8e1;
+  border: 1px solid #335b55;
+  background: #0e201f;
+  padding: 10px;
+  border-radius: 8px;
+  text-overflow: ellipsis;
+}
+.invite-result input:focus-visible {
+  outline: 2px solid var(--mint);
+}
 .invite-result code {
   color: var(--mint);
   user-select: all;

@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
-import { Ban, Check, Copy, FlaskConical, KeyRound, Network, Trash2, UserPlus } from 'lucide-react'
+import { inviteLink } from './invitations.ts'
+import { useState, useEffect, useRef } from 'react'
+import { Ban, Check, Copy, FlaskConical, KeyRound, Link2, Network, Trash2, UserPlus } from 'lucide-react'
 import type { ServerSettings, ServerView } from '../shared/identity.ts'
 import {
   AccessForm,
@@ -156,12 +157,61 @@ const policies = (data: ServerSettings): ServerSettings => ({
   registration: data.registration,
   demo: data.demo,
 })
+type Issued = { id: string; code: string; link: string }
+function InvitationResult({ issued, done }: { issued: Issued; done: () => void }) {
+  const field = useRef<HTMLInputElement>(null)
+  const [feedback, show] = useState('')
+  async function copy(link: boolean) {
+    try {
+      await navigator.clipboard.writeText(link ? issued.link : issued.code)
+      show(link ? 'Invite link copied' : 'Invitation code copied')
+    } catch {
+      if (link) {
+        field.current?.focus()
+        field.current?.select()
+      }
+      show(
+        link
+          ? 'Link selected. Use your device’s Copy command.'
+          : 'Select the code above and copy it manually.',
+      )
+    }
+  }
+  return (
+    <div className="invite-result">
+      <b>Invitation {issued.id.slice(0, 8)}</b>
+      <small>Share the link or code privately. Both expire in seven days and work for one signup.</small>
+      <input
+        ref={field}
+        aria-label="Invite link"
+        readOnly
+        value={issued.link}
+        onFocus={(e) => e.currentTarget.select()}
+      />
+      <button className="primary full" onClick={() => copy(true)}>
+        <Link2 size={16} />
+        Copy invite link
+      </button>
+      <code>{issued.code}</code>
+      <div>
+        <button className="secondary" onClick={() => copy(false)}>
+          <Copy size={15} />
+          Copy code
+        </button>
+        <button className="secondary" onClick={done}>
+          Done
+        </button>
+      </div>
+      <small role="status">{feedback || 'Save it before closing. You won’t see it again.'}</small>
+    </div>
+  )
+}
 export function ServerPanel() {
   const { data, notify } = useUI()
   const [current, setCurrent] = useState<ServerView>()
   const [settings, setSettings] = useState<ServerSettings>()
   const [error, report] = useState('')
-  const [issued, setCode] = useState<{ id: string; code: string }>()
+  const [issued, setCode] = useState<Issued>()
   const [proof, verify] = useState<Verify>()
   const admin = data.user?.admin
   useEffect(() => {
@@ -200,10 +250,10 @@ export function ServerPanel() {
           { ticket, action, id, settings: action === 'save' ? settings : undefined },
           data.portfolioId,
         )
-        const { code, id: created, ...state } = result
+        const { code, id: created, inviteOrigin, ...state } = result
         setCurrent(state)
         setSettings(policies(state))
-        if (code) setCode({ id: created, code })
+        if (code) setCode({ id: created, code, link: inviteLink(code, inviteOrigin) })
         else if (issued && !state.invites.some((row: { id: string }) => row.id === issued.id))
           setCode(undefined)
         verify(undefined)
@@ -229,41 +279,14 @@ export function ServerPanel() {
       {settings.registration === 'invite' && (
         <div className="invites">
           <h3>Invitations</h3>
-          <p>
-            Codes work once and expire after seven days.{' '}
-            {dirty ? 'Save settings first.' : 'Share each code privately.'}
-          </p>
+          {!issued && (
+            <p>
+              Invitations work once and expire after seven days.{' '}
+              {dirty ? 'Save settings first.' : 'Share the link or code privately.'}
+            </p>
+          )}
           {issued ? (
-            <div className="invite-result">
-              <b>Invitation {issued.id.slice(0, 8)}</b>
-              <code>{issued.code}</code>
-              <small>Copy this code now. It will only appear once.</small>
-              <div>
-                <button
-                  className="secondary"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(issued.code)
-                      notify('Invitation copied')
-                    } catch {
-                      report('Select the code and copy it manually.')
-                    }
-                  }}
-                >
-                  <Copy size={15} />
-                  Copy code
-                </button>
-                <button
-                  className="secondary"
-                  onClick={() => {
-                    setCode(undefined)
-                    report('')
-                  }}
-                >
-                  Done
-                </button>
-              </div>
-            </div>
+            <InvitationResult issued={issued} done={() => setCode(undefined)} />
           ) : (
             <button className="secondary full" disabled={dirty} onClick={() => change('invite')}>
               <KeyRound size={16} /> Generate invite code

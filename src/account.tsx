@@ -111,11 +111,13 @@ export type Verify = { title: string; action: (ticket: string) => Promise<void>;
 export function AccessForm({
   next,
   signup = false,
+  invitation,
   modal = false,
   verify,
 }: {
   next?: Modal
   signup?: boolean
+  invitation?: string
   modal?: boolean
   verify?: Verify
 }) {
@@ -274,6 +276,7 @@ export function AccessForm({
               Invitation code
               <input
                 name="invite"
+                defaultValue={invitation}
                 required
                 autoComplete="off"
                 placeholder="Code from the administrator"

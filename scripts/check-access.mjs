@@ -20,6 +20,17 @@ try {
     locale: 'en-US',
     timezoneId: 'UTC',
   })
+  // Keep the real system clipboard untouched.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (value) => {
+          window.testCopy = value
+        },
+      },
+    })
+  })
   const errors = []
   page.on('pageerror', (err) => errors.push(err.message))
   page.setDefaultTimeout(7000)
@@ -97,7 +108,91 @@ try {
   await click('Generate invite code')
   await verify(admin)
   const invite = await page.locator('.invite-result code').innerText()
+  // Documentation uses a reserved hostname and a fixed illustrative code.
+  const sample = '01234567-89abcdef-01234567-89abcdef'
+  if (process.argv.includes('--screenshots')) {
+    const card = page.locator('.invite-result')
+    await card.evaluate((el, code) => {
+      const copy = el.cloneNode(true)
+      copy.querySelector('b').textContent = 'Invitation 31c0e84a'
+      copy.querySelector('code').textContent = code
+      copy.querySelector('input').value = 'https://folio.example.org/#signup?invite=' + code
+      copy.classList.add('example-invitation')
+      el.before(copy)
+    }, sample)
+    try {
+      await shot('invite-link', '.example-invitation')
+    } finally {
+      await page.locator('.example-invitation').evaluate((e) => e.remove())
+    }
+  }
+  await click('Copy invite link')
+  await page.getByText('Invite link copied', { exact: true }).waitFor()
+  const link = await page.evaluate(() => window.testCopy)
+  assert.ok(link === url + '/#signup?invite=' + invite)
+  assert.ok((await page.getByLabel('Invite link', { exact: true }).inputValue()) === link)
+  await click('Copy code')
+  assert.ok((await page.evaluate(() => window.testCopy)) === invite)
+  await page.evaluate(() => {
+    delete navigator.clipboard
+    Object.defineProperty(navigator, 'clipboard', { value: undefined })
+  })
+  await click('Copy invite link')
+  await page.getByText(/Link selected/).waitFor()
+  assert.ok(
+    await page
+      .getByLabel('Invite link', { exact: true })
+      .evaluate((el) => el.selectionStart === 0 && el.selectionEnd === el.value.length),
+  )
+  await page.setViewportSize({ width: 390, height: 844 })
+  await check()
+  await page.setViewportSize({ width: 1160, height: 1030 })
   await click('Done')
+  // Opening the same link with either landing page must not consume the invite.
+  async function checkGuest() {
+    const visitor = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    visitor.setDefaultTimeout(6000)
+    let leaked = false
+    visitor.on('request', (req) => {
+      if (
+        req.url().includes(invite) ||
+        req.headers().referer?.includes(invite) ||
+        req.postData()?.includes(invite)
+      )
+        leaked = true
+    })
+    try {
+      await visitor.goto(link)
+      await visitor.getByRole('heading', { name: 'Create account' }).waitFor()
+      const field = visitor.getByLabel('Invitation code', { exact: true })
+      assert.ok((await field.inputValue()) === invite)
+      assert.equal(await visitor.locator('.demo-notice').count(), 0)
+      assert.ok(!visitor.url().includes(invite))
+      assert.ok(
+        await visitor.evaluate(
+          (code) =>
+            ![JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some((s) => s.includes(code)),
+          invite,
+        ),
+      )
+      await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await visitor.getByRole('button', { name: 'Create account', exact: true }).click()
+      assert.ok((await field.inputValue()) === invite)
+      assert.equal(leaked, false)
+    } finally {
+      await visitor.close()
+    }
+  }
+  const toggleDemo = async () => {
+    await demo.click()
+    await click('Save server settings')
+    await verify(admin)
+    await button('Invite only').waitFor()
+  }
+  await checkGuest()
+  await toggleDemo()
+  await checkGuest()
+  await toggleDemo()
   await click('Close')
   await menu.click()
   await click('Proxy Settings')
@@ -105,8 +200,19 @@ try {
   await shot('proxy-settings', 'dialog')
   await click('Close')
   await signout()
-  await click('Use invite')
-  await fill('Invitation code', invite)
+  await button('Use invite').waitFor()
+  if (process.argv.includes('--screenshots')) {
+    await page.goto(url + '/#signup?invite=' + sample)
+    await page.getByLabel('Invitation code', { exact: true }).waitFor()
+    await shot('invite-signup', '.lock-card')
+  }
+  await page.goto(link)
+  await page.getByRole('heading', { name: 'Create account' }).waitFor()
+  await page.waitForFunction(
+    (expected) => document.querySelector('input[name=invite]')?.value === expected,
+    invite,
+  )
+  assert.ok(!page.url().includes(invite))
   await fill('Username', 'River')
   await fill('Password', first)
   await fill('Confirm password', first)
@@ -174,9 +280,13 @@ try {
   assert.equal(await button('Create account').count(), 0)
   assert.equal(await page.locator('.demo-notice').count(), 0)
   await page.getByText('New registrations are closed.').waitFor()
+  await page.goto(link)
+  await page.waitForURL(url + '/')
+  await page.getByText('New registrations are closed.').waitFor()
+  assert.equal(await page.locator('input[name=invite]').count(), 0)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed first-run setup, admin policies, guest demo, invitation redemption, user proxy settings, GitHub links and registration shutdown.',
+    'Passed first-run setup, admin policies, guest demo, link copying, invitation prefilling and redemption, user proxy settings, GitHub links and registration shutdown.',
   )
 } finally {
   await browser.close()

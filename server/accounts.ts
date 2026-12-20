@@ -45,6 +45,19 @@ type Session = {
   listedUsers?: Map<string, string>
 }
 export class MissingPortfolio extends InputError {}
+// Use the operator's public origin when configured. Never infer an invitation
+// destination from request headers, which may name an internal proxy.
+function invitationOrigin() {
+  const configured = process.env.FOLIODOCK_ORIGIN
+  if (!configured) return
+  try {
+    const url = new URL(configured)
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password)
+      return url.origin
+  } catch {
+    /* The browser can use its own origin. */
+  }
+}
 const ttl = 12 * 3600
 const authRate = { config: { rateLimit: { max: 16, timeWindow: 60000 } } }
 const ticket = z.string().max(96)
@@ -453,7 +466,7 @@ export function accounts(app: FastifyInstance, dir: string) {
         .parse(req.body)
       authorize(req, input.ticket)
       if (input.action === 'save') return users.configure(input.settings)
-      if (input.action === 'invite') return users.invite()
+      if (input.action === 'invite') return { ...users.invite(), inviteOrigin: invitationOrigin() }
       return users.revoke(input.id)
     })
     api.get('/users', async (req, reply) => {
