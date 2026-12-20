@@ -49,6 +49,7 @@ import { AccountIcon } from './portfolio.tsx'
 import { AssetPerformance, EntryEditor } from './performance.tsx'
 import { entrySummary } from '../shared/performance.ts'
 import { Quote } from './charts.tsx'
+import { SupportFolioDock } from './support.tsx'
 
 function KeyIcon({ id }: { id: Provider }) {
   if (id === 'Coinbase' || id === 'Kraken') return <Logo id={id} size={40} />
@@ -894,6 +895,8 @@ function Content({ m }: { m: Modal }) {
   const { demo, open, data, go, hidden, access } = useUI()
   const active = data.portfolios?.find((p) => p.id === data.portfolioId)
   switch (m.kind) {
+    case 'support':
+      return <SupportFolioDock />
     case 'login':
       return <AccessForm next={m.next} signup={m.signup} modal />
     case 'proxy':
@@ -1447,6 +1450,7 @@ export function Dialog({ m }: { m: Modal }) {
     return () => el.close()
   }, [])
   const title = {
+    support: 'Support FolioDock',
     login: 'FolioDock',
     proxy: 'Proxy Settings',
     server: 'Server Settings',

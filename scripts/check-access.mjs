@@ -1,5 +1,6 @@
 // Run the complete first-launch and invitation flow in a disposable installation.
 import { chromium } from 'playwright'
+import jsQR from 'jsqr'
 import { makeApp } from '../server/app.ts'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -102,6 +103,47 @@ try {
   await click('Finish setup')
   await button('Account menu for Dockmaster').waitFor()
   await projectLinks()
+  // Decode what the donor sees without launching a wallet or submitting a transfer.
+  const recipient = 'Zy7QtviHVVa8fetRf8s4QZ5QWEySNkTL9cgyiKhNABg'
+  const pay = page.getByRole('link', { name: 'Open in wallet' })
+  async function checkPayment(amount) {
+    const uri = `solana:${recipient}?amount=${amount}&label=FolioDock`
+    assert.equal(await pay.getAttribute('href'), uri)
+    assert.equal(await page.locator('.donation-recipient code').textContent(), recipient)
+    const qr = page.getByAltText(`Solana Pay QR code for ${amount} SOL`)
+    const { pixels, size } = await qr.evaluate(async (img) => {
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      const size = (canvas.width = canvas.height = img.width)
+      const ctx = canvas.getContext('2d')
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(img, 0, 0, size, size)
+      return { pixels: Array.from(ctx.getImageData(0, 0, size, size).data), size }
+    })
+    assert.equal(jsQR(Uint8ClampedArray.from(pixels), size, size)?.data, uri)
+    await check()
+  }
+  await click('Support FolioDock')
+  await checkPayment('0.01')
+  await shot('support', 'dialog')
+  await click('Copy wallet address')
+  assert.equal(await page.evaluate(() => window.testCopy), recipient)
+  for (const amount of ['0.05', '0.1']) {
+    await click(amount + ' SOL')
+    await checkPayment(amount)
+  }
+  await click('Custom')
+  for (const value of ['', '0', '.0000000001', '2&amount=1']) {
+    await fill('Custom amount in SOL', value)
+    assert.equal(await pay.count(), 0)
+    assert.equal(await page.locator('.payment-code').count(), 0)
+  }
+  await fill('Custom amount in SOL', '.012345678')
+  await checkPayment('0.012345678')
+  await fill('Custom amount in SOL', '-2')
+  assert.equal(await pay.count(), 0)
+  assert.equal(await page.locator('.payment-code').count(), 0)
+  await click('Close')
   await preferences()
   await check()
   await shot('server-settings', 'dialog')
@@ -237,9 +279,27 @@ try {
   await signout()
   await page.locator('.demo-notice').waitFor()
   await check()
+  const outgoing = []
+  const observe = (req) => {
+    if (new URL(req.url()).origin !== url || req.method() !== 'GET' || req.url().includes(recipient))
+      outgoing.push(req.resourceType())
+  }
+  page.on('request', observe)
   await click('Menu')
   await projectLinks()
-  await click('Close menu')
+  await click('Support FolioDock')
+  await page.getByText(/Donations use real SOL/).waitFor()
+  await checkPayment('0.01')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await click('Custom')
+  await fill('Custom amount in SOL', '0.000000001')
+  await checkPayment('0.000000001')
+  await click('Copy wallet address')
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), recipient)
+  await click('Close')
+  page.off('request', observe)
+  assert.deepEqual(outgoing, [])
+  await page.setViewportSize({ width: 390, height: 844 })
   await click('Log in')
   await fill('Username', 'Dockmaster')
   await fill('Password', admin)
@@ -286,7 +346,7 @@ try {
   assert.equal(await page.locator('input[name=invite]').count(), 0)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed first-run setup, admin policies, guest demo, link copying, invitation prefilling and redemption, user proxy settings, GitHub links and registration shutdown.',
+    'Passed first-run setup, admin policies, guest demo, Solana Pay links and QR codes, invitation copying and redemption, user proxy settings, GitHub links and registration shutdown.',
   )
 } finally {
   await browser.close()

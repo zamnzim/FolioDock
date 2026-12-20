@@ -20,6 +20,7 @@ import {
   Search,
   Coins,
   FlaskConical,
+  Heart,
   Check,
 } from 'lucide-react'
 import '@fontsource-variable/geist'
@@ -458,6 +459,10 @@ function App() {
             ))}
           </nav>
           <ProjectLinks />
+          <button className="support-button" onClick={() => open({ kind: 'support' })} aria-haspopup="dialog">
+            <Heart size={16} />
+            Support FolioDock
+          </button>
           <div className="bottom">
             <Tide />
             <button className="setting bare" title="Settings" onClick={() => open({ kind: 'settings' })}>

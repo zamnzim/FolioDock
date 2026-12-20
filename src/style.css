@@ -401,7 +401,7 @@ nav a[aria-current] em {
   }
 }
 .bottom {
-  margin-top: auto;
+  flex: 1 0 auto;
   padding-top: 22px;
   display: flex;
   flex-direction: column;
@@ -410,7 +410,10 @@ nav a[aria-current] em {
   display: block;
   width: 120%;
   margin-left: -10%;
-  height: clamp(24px, calc(100dvh - 830px), 178px);
+  margin-top: auto;
+  height: 0;
+  flex: 1 0 0;
+  max-height: 178px;
   animation: tide 12s ease-in-out infinite alternate;
   mask-image: linear-gradient(transparent 0%, black 30%, black 70%, transparent);
 }
@@ -418,7 +421,7 @@ nav a[aria-current] em {
   margin: 8px 15px 17px;
   color: var(--muted);
 }
-@media (max-height: 845px) {
+@media (max-height: 900px) {
   aside .brand {
     height: 75px;
   }
@@ -434,8 +437,23 @@ nav a[aria-current] em {
   aside .setting {
     margin-block: 5px;
   }
-  aside .tide {
-    height: clamp(30px, calc(100dvh - 725px), 110px);
+}
+@media (max-height: 790px) {
+  aside .brand {
+    height: 62px;
+  }
+  aside nav {
+    padding-top: 4px;
+  }
+  aside .nav-group {
+    gap: 3px;
+  }
+  aside .project-links {
+    margin-top: 12px;
+    padding-top: 8px;
+  }
+  aside .workspace {
+    padding-block: 12px;
   }
 }
 .workspace {

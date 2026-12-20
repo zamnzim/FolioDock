@@ -22,7 +22,7 @@ export type Modal =
   | { kind: 'holding'; account: Account; position?: Position }
   | { kind: 'position'; account: Account; position: Position }
   | { kind: 'asset'; asset: Asset }
-  | { kind: 'add' | 'search' | 'workspace' | 'settings' | 'notices' | 'logout' }
+  | { kind: 'add' | 'search' | 'workspace' | 'settings' | 'notices' | 'logout' | 'support' }
 export type Comparison = { mode: Measure; range: WindowName }
 export type Workspace = {
   access: PublicAccess

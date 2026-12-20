@@ -1,0 +1,157 @@
+.support-button {
+  flex: none;
+  margin: 9px 15px 0;
+  min-height: 39px;
+  color: #e2cdff;
+  background: linear-gradient(110deg, #a16aff2e, #7764fa12);
+  border: 1px solid #af81ff40;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 570;
+  letter-spacing: -0.15px;
+}
+.support-button svg {
+  color: #c596ff;
+  fill: #bd82ff30;
+  transition: transform 0.2s;
+}
+.support-button:hover {
+  border-color: #bc96ff94;
+  box-shadow: inset 0 0 20px #ad7afa1c;
+}
+.support-button:hover svg {
+  transform: scale(1.12);
+  fill: currentColor;
+}
+dialog:has(.donation) {
+  background: radial-gradient(ellipse 95% 50% at 95% -10%, #8856de36, transparent), #141820;
+}
+.donation > p:first-child {
+  margin-top: -14px;
+}
+.donation-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+.donation-presets button,
+.donation input {
+  color: #d4d8e3;
+  min-height: 41px;
+  border-radius: 10px;
+  border: 1px solid #323743;
+  background: #1b202a;
+  font-weight: 550;
+  font-size: 13px;
+}
+.donation-presets button:hover {
+  border-color: #8876bc;
+}
+.donation-presets [aria-pressed='true'] {
+  border-color: #b18afe;
+  background: #a671ff26;
+  color: #e3d2ff;
+}
+.donation input {
+  padding: 0 12px;
+  font-size: 16px;
+  min-width: 0;
+  background: #0c0f15;
+}
+.donation input:focus {
+  border-color: #ab80fb;
+  box-shadow: 0 0 0 3px #ab80fb25;
+}
+.donation input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.donation-payment {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  padding: 17px;
+  border: 1px solid #a38af333;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 0 100%, #41e7bb1a, transparent 70%),
+    linear-gradient(115deg, #26203c, #191d2b 85%);
+}
+.donation-payment > div {
+  flex: 1 1 min-content;
+  overflow-wrap: normal;
+}
+.payment-code {
+  width: 164px;
+  height: 164px;
+  border-radius: 10px;
+  image-rendering: pixelated;
+}
+.donation-payment strong {
+  display: block;
+  margin: 8px 0 4px;
+  font-size: 23px;
+  letter-spacing: -0.7px;
+  font-variant-numeric: tabular-nums;
+}
+.donation-payment small {
+  color: #b1b7cb;
+}
+.donation-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 45px;
+  border-radius: 11px;
+  background: linear-gradient(110deg, #c4a1ff, #a59bff);
+  color: #17102d;
+  font-weight: 640;
+}
+.donation-open:hover {
+  filter: brightness(1.09);
+}
+.donation-recipient {
+  font-size: 12px;
+  color: var(--muted);
+}
+.donation-recipient button {
+  color: #cfb6ff;
+  min-height: 32px;
+  gap: 5px;
+}
+.donation-recipient code {
+  color: #e0e3ed;
+  user-select: all;
+  text-wrap: balance;
+  letter-spacing: -0.2px;
+}
+@media (max-width: 455px) {
+  .donation-payment {
+    padding: 12px;
+    gap: 13px;
+  }
+  .payment-code {
+    width: 37vw;
+    height: 37vw;
+  }
+  .donation-payment strong {
+    font-size: clamp(16px, 4.85vw, 19px);
+  }
+  .donation-presets {
+    gap: 4px;
+  }
+  .donation-presets button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .donation-presets {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .donation-payment .actions {
+    font-size: 12px;
+    gap: 5px;
+  }
+}
