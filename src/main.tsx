@@ -21,14 +21,14 @@ import {
   Coins,
   FlaskConical,
   Check,
-  LockKeyhole,
 } from 'lucide-react'
 import '@fontsource-variable/geist'
 import './style.css'
 import './account.css'
+import type { PublicAccess } from '../shared/identity.ts'
 import { UserMenu } from './account.tsx'
 import { Dashboard, Accounts, Holdings } from './portfolio.tsx'
-import { Dialog, KeysPage, LockScreen, PortfolioAvatar } from './dialogs.tsx'
+import { Dialog, KeysPage, LockScreen, PortfolioAvatar, ProjectLinks } from './dialogs.tsx'
 import { type Data, type Modal, type Comparison, UI, request } from './context.ts'
 import { useQuotes } from './realtime.ts'
 import { ago } from './format.ts'
@@ -87,7 +87,11 @@ function App() {
   const [live, setLive] = useState<Data | null>(null)
   const [livePrices, setLivePrices] = useState(false)
   const [demoData, setSample] = useState<Data | null>(null)
-  const [demoAvailable, setDemoAvailable] = useState(false)
+  const [access, setAccess] = useState<PublicAccess>({
+    registration: 'closed',
+    setupRequired: false,
+    demoAvailable: false,
+  })
   const [loading, setLoading] = useState(true)
   const selection = useRef(sessionStorage.getItem('portfolio') ?? undefined)
   const saving = useRef(false)
@@ -151,7 +155,6 @@ function App() {
     else sessionStorage.removeItem('portfolio')
     setSample(null)
     setLive(next)
-    if (next) setDemoAvailable(false)
     setOffline(false)
     if (!next) {
       setModal(null)
@@ -165,7 +168,8 @@ function App() {
     if (typeof BroadcastChannel === 'undefined') return
     const tabs = new BroadcastChannel('foliodock-session')
     tabs.onmessage = ({ data }) => {
-      if (data !== 'logout') return
+      if (data?.action !== 'logout') return
+      setAccess(data.access)
       inFlight.current++
       apply(null)
       go('overview')
@@ -197,9 +201,9 @@ function App() {
         if (version === inFlight.current) apply(d)
       } catch (e) {
         if (version !== inFlight.current) return
-        const error = e as { status: number; demoAvailable?: boolean }
+        const error = e as { status: number; access: PublicAccess }
         if (error.status === 401) {
-          setDemoAvailable(!!error.demoAvailable)
+          setAccess(error.access)
           apply(null)
         } else if (error.status === 409) {
           // The selected portfolio was removed in another tab. Discard any
@@ -223,22 +227,38 @@ function App() {
     void load()
   }, [load])
   useEffect(() => {
-    if (!live && !demo) return
+    if (live || demo || !access.demoAvailable || loading) return
+    let cancelled = false
+    import('./demo.ts')
+      .then(({ demo }) => {
+        if (!cancelled) setSample(demo())
+      })
+      .catch(() => setOffline(true))
+    return () => {
+      cancelled = true
+    }
+  }, [!!live, demo, access.demoAvailable, loading])
+  useEffect(() => {
+    if (loading) return
     const quotes = livePrices && !!live && !offline && !data.busy
     let pending = false
     async function poll() {
       if (document.hidden || pending) return
       pending = true
       try {
-        if (demo) {
+        if (!live) {
+          const version = inFlight.current
           try {
             const d = await request('state')
-            apply(d)
+            if (version === inFlight.current) {
+              setModal(null)
+              apply(d)
+            }
           } catch (e) {
-            const error = e as { status: number; demoAvailable?: boolean }
-            if (error.status === 401 && !error.demoAvailable) {
-              apply(null)
-              setDemoAvailable(false)
+            const error = e as { status: number; access: PublicAccess }
+            if (error.status === 401 && version === inFlight.current) {
+              setAccess(error.access)
+              if (demo && !error.access.demoAvailable) apply(null)
             }
           }
         } else await load(quotes)
@@ -254,7 +274,7 @@ function App() {
       clearInterval(id)
       document.removeEventListener('visibilitychange', poll)
     }
-  }, [load, demo, offline, data.busy, livePrices, data.portfolioId, apply])
+  }, [load, demo, offline, data.busy, livePrices, data.portfolioId, apply, loading])
   useEffect(() => {
     const navigate = () => {
       setModal(null)
@@ -288,13 +308,19 @@ function App() {
     inFlight.current++
     try {
       const d = await request(endpoint, body, endpoint === 'login' ? undefined : selection.current)
-      if (endpoint === 'logout') channel.current?.postMessage('logout')
+      if (endpoint === 'logout') {
+        setAccess(d.access)
+        channel.current?.postMessage({ action: 'logout', access: d.access })
+      }
       apply(endpoint === 'logout' ? null : d)
       if (message) notify(message)
       return d
     } catch (e) {
       const status = (e as { status: number }).status
-      if (status === 401 && endpoint !== 'login') apply(null)
+      if (status === 401 && endpoint !== 'login') {
+        setAccess((e as { access: PublicAccess }).access)
+        apply(null)
+      }
       if (status === 409) {
         apply(null)
         go('overview')
@@ -346,6 +372,7 @@ function App() {
     apply(result)
   }
   const ui = {
+    access,
     accept,
     data,
     comparison,
@@ -365,17 +392,9 @@ function App() {
     return (
       <UI.Provider value={ui}>
         <LockScreen
-          loading={loading}
+          loading={loading || (!offline && access.demoAvailable)}
           offline={offline}
           retry={() => void load()}
-          explore={
-            demoAvailable
-              ? async () => {
-                  const { demo } = await import('./demo.ts')
-                  setSample(demo())
-                }
-              : undefined
-          }
         />
       </UI.Provider>
     )
@@ -424,6 +443,7 @@ function App() {
               </div>
             ))}
           </nav>
+          <ProjectLinks />
           <div className="bottom">
             <Tide />
             <button className="setting bare" title="Settings" onClick={() => open({ kind: 'settings' })}>
@@ -444,13 +464,43 @@ function App() {
               )}
               <span className="who">
                 <b>{demo ? 'Demo portfolio' : (active?.name ?? 'My portfolio')}</b>
-                <small>{demo ? 'Sign in or register' : 'Switch portfolio'}</small>
+                <small>
+                  {demo
+                    ? access.registration === 'closed'
+                      ? 'Sign in'
+                      : 'Sign in or register'
+                    : 'Switch portfolio'}
+                </small>
               </span>
               <ChevronsUpDown size={16} />
             </button>
           </div>
         </aside>
         <main>
+          {demo && (
+            <div className="demo-notice">
+              <div>
+                <FlaskConical size={17} />
+                <b>Demo portfolio</b>
+                <span>
+                  Sample balances
+                  {access.registration === 'open'
+                    ? ' · Sign up 100% free'
+                    : access.registration === 'invite'
+                      ? ' · Free with an invite'
+                      : ''}
+                </span>
+              </div>
+              <button className="bare" onClick={() => open({ kind: 'login' })}>
+                Log in
+              </button>
+              {access.registration !== 'closed' && (
+                <button className="primary" onClick={() => open({ kind: 'login', signup: true })}>
+                  {access.registration === 'invite' ? 'Use invite' : 'Sign up free'}
+                </button>
+              )}
+            </div>
+          )}
           <header>
             <div className="page-title">
               <button className="icon hamburger" aria-label="Menu" onClick={() => setMobile(true)}>
@@ -531,22 +581,8 @@ function App() {
                 </button>
               )}
               {data.user && <UserMenu user={data.user} />}
-              {page === 'keys' && demo && (
-                <button className="primary" onClick={() => open({ kind: 'login' })}>
-                  Sign in
-                </button>
-              )}
             </div>
           </header>
-          {demo && (
-            <button className="mobile-demo" onClick={() => open({ kind: 'login' })}>
-              <FlaskConical />
-              Demo portfolio
-              <span>
-                Sign in <LockKeyhole />
-              </span>
-            </button>
-          )}
           <div className="mobile-scope">
             {active && (
               <button

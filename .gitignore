@@ -2,6 +2,10 @@
 node_modules/
 dist/
 data/
+setup-code
+access-code
+*.enc
+*.enc.tmp
 .env
 .env.*
 *.env

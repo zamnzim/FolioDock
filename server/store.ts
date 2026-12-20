@@ -7,6 +7,7 @@ import {
   scrypt,
   timingSafeEqual,
 } from 'node:crypto'
+import type { ProxyConfig } from './proxy.ts'
 import type { Avatar, Method } from '../shared/identity.ts'
 import { InputError } from './addresses.ts'
 import {
@@ -119,7 +120,13 @@ export type Factor = Method &
     | { kind: 'totp'; secret: string; lastStep: number }
     | { kind: 'passkey'; credentialId: string; publicKey: string; counter: number; rpID: string }
   )
-export type Profile = { avatar?: Avatar; factors: Factor[]; recovery?: string[]; revision?: string }
+export type Profile = {
+  proxy?: ProxyConfig
+  avatar?: Avatar
+  factors: Factor[]
+  recovery?: string[]
+  revision?: string
+}
 type Library = {
   version: 2
   profile?: Profile
@@ -171,23 +178,14 @@ export async function derive(password: string, dir?: string): Promise<Unlock> {
   }
 }
 
-export function openStore(dir: string, password?: string, unlock?: Unlock) {
+export function openStore(dir: string, password: string, unlock?: Unlock) {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const file = join(dir, 'portfolio.enc'),
-    codeFile = join(dir, 'access-code')
-  let pass = password
-  if (!pass) {
-    if (!existsSync(codeFile)) {
-      if (existsSync(file)) throw Error('Set the original FOLIODOCK_PASSWORD to unlock this portfolio.')
-      writeFileSync(codeFile, randomBytes(24).toString('base64url') + '\n', { mode: 0o600, flag: 'wx' })
-    }
-    pass = readFileSync(codeFile, 'utf8').trim()
-  }
-  if (pass.length < 12 || pass.length > 512) throw Error('FOLIODOCK_PASSWORD must be 12 to 512 characters.')
+  const file = join(dir, 'portfolio.enc')
+  if (password.length < 12 || password.length > 512) throw Error('Password must be 12 to 512 characters.')
   const stored = existsSync(file) ? readFileSync(file) : undefined
   let salt = stored ? Buffer.from(stored.subarray(0, 16)) : (unlock?.salt ?? randomBytes(16))
   if (unlock && !salt.equals(unlock.salt)) throw new InputError('Please sign in again.')
-  let key = unlock?.key ?? scryptSync(pass, salt, 32, params)
+  let key = unlock?.key ?? scryptSync(password, salt, 32, params)
   let closed = false
   let library = singlePortfolio(blank(), false)
   let migrate = false

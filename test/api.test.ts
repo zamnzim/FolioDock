@@ -5,12 +5,13 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeApp } from '../server/app.ts'
+import { seededApp } from './fixture.ts'
 import { openStore } from '../server/store.ts'
 
 test('Private workspace, address validation, manual DeFi, encryption and persistence', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'fd-api-')),
     password = randomUUID()
-  const app = await makeApp(dir, password)
+  const app = await seededApp(dir, password)
   t.after(() => app.close())
   const headers = { 'x-foliodock': '1' }
   const post = (endpoint: string, payload: object, cookie = '') =>
@@ -88,10 +89,11 @@ test('Private workspace, address validation, manual DeFi, encryption and persist
   assert.equal((await state()).statusCode, 401)
 })
 
-test('Auto-generated password remains local and survives restarts', () => {
+test('A fresh volume starts setup without generating an administrator password', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'fd-init-'))
-  const db = openStore(dir)
-  const password = readFileSync(join(dir, 'access-code'), 'utf8').trim()
-  assert.ok(db.verify(password) && openStore(dir).verify(password))
-  assert.ok(!db.verify(''))
+  const app = await makeApp(dir)
+  t.after(() => app.close())
+  assert.equal((await app.inject('/api/state')).json().setupRequired, true)
+  assert.throws(() => readFileSync(join(dir, 'access-code')))
+  assert.throws(() => readFileSync(join(dir, 'portfolio.enc')))
 })

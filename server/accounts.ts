@@ -4,8 +4,9 @@ import { z } from 'zod'
 import { emojis, type UserView } from '../shared/identity.ts'
 import { InputError } from './addresses.ts'
 import { discardArtwork, nftImage, nftLogo } from './artwork.ts'
-import { lifetime } from './access.ts'
-import { directory, username, passwordField } from './directory.ts'
+import { normalizeProxy, proxyField } from './proxy.ts'
+import { lifetime, portfolioFetch, scopedSignal } from './access.ts'
+import { directory, username, passwordField, settingsField } from './directory.ts'
 import { derive, openStore, type Profile, type Store } from './store.ts'
 import { portfolio } from './portfolio.ts'
 import type { MarketCache } from './markets.ts'
@@ -68,8 +69,8 @@ function choices(store: Store) {
     )
   })
 }
-export function accounts(app: FastifyInstance, dir: string, password?: string) {
-  const users = directory(dir, password)
+export function accounts(app: FastifyInstance, dir: string) {
+  const users = directory(dir)
   const sessions = new Map<string, Session>()
   const active = new Map<string, Owner>()
   const challenges = new Map<string, Challenge>()
@@ -82,6 +83,7 @@ export function accounts(app: FastifyInstance, dir: string, password?: string) {
     return {
       username: member.username,
       admin: uid === 'admin',
+      proxy: profile.proxy && { url: profile.proxy.url, authenticated: !!profile.proxy.username },
       avatar:
         pic && ('emoji' in pic || choices(store).some((c) => c.nft === pic.nft)) ? pic : { emoji: emojis[0] },
       methods: profile.factors.map(({ id, name, kind }) => ({ id, name, kind })),
@@ -89,7 +91,7 @@ export function accounts(app: FastifyInstance, dir: string, password?: string) {
     }
   }
   function mount(uid: string, store: Store): Owner {
-    const life = lifetime(),
+    const life = lifetime(store.profile().proxy),
       feeds: MarketCache = new Map()
     const create = (id: string) => portfolio(store, id, feeds, () => view(uid, store))
     const runtimes = new Map(store.list().map(({ id }) => [id, create(id)]))
@@ -169,7 +171,6 @@ export function accounts(app: FastifyInstance, dir: string, password?: string) {
     return account.runtimes.get(portfolioId)!.view()
   }
   function signedIn(req: FastifyRequest, reply: FastifyReply, uid: string, store: Store) {
-    users.markConfigured()
     const id = store.activate(store.active())
     return issue(req, reply, active.get(uid) ?? mount(uid, store), id)
   }
@@ -285,17 +286,35 @@ export function accounts(app: FastifyInstance, dir: string, password?: string) {
     challenges.clear()
   })
   app.post('/api/login', authRate, (req, reply) => authenticate(req, reply, false))
+  app.post('/api/setup', { config: { rateLimit: { max: 8, timeWindow: 60000 } } }, async (req, reply) => {
+    if (session(req) || !users.access().setupRequired)
+      return reply.code(403).send({ error: 'Setup is already complete.' })
+    const input = z
+      .object({ username, password: passwordField, code: z.string().max(80), settings: settingsField })
+      .strict()
+      .parse(req.body)
+    const { member, store } = await users.setup(input.username, input.password, input.code, input.settings)
+    return signedIn(req, reply, member.id, store)
+  })
   app.post('/api/register', { config: { rateLimit: { max: 5, timeWindow: 60000 } } }, async (req, reply) => {
     if (session(req)) return reply.code(403).send({ error: 'Sign out to create an account.' })
-    const input = z.object({ username, password: passwordField }).strict().parse(req.body)
-    const { member, store } = await users.register(input.username, input.password)
+    const access = users.access()
+    if (access.registration === 'closed')
+      return reply
+        .code(403)
+        .send({ error: access.setupRequired ? 'Complete server setup first.' : 'Registration is closed.' })
+    const input = z
+      .object({ username, password: passwordField, invite: z.string().max(80).optional() })
+      .strict()
+      .parse(req.body)
+    const { member, store } = await users.register(input.username, input.password, input.invite)
     return signedIn(req, reply, member.id, store)
   })
   function protect(api: FastifyInstance) {
     api.addHook('preHandler', (req, reply, done) => {
       const s = session(req)
       if (!s) {
-        reply.code(401).send({ error: 'Sign in to continue.', demoAvailable: !users.configured() })
+        reply.code(401).send({ error: 'Sign in to continue.', ...users.access() })
         return
       }
       if (req.headers['x-foliodock-portfolio'] && req.url !== '/api/logout') current(req)
@@ -304,7 +323,7 @@ export function accounts(app: FastifyInstance, dir: string, password?: string) {
     api.post('/logout', async (req, reply) => {
       end(req.cookies.fd!)
       reply.clearCookie('fd', { path: '/' })
-      return { ok: true }
+      return { ok: true, access: users.access() }
     })
     api.post('/account/verify', authRate, (req, reply) => authenticate(req, reply, true))
     api.get('/account/nfts', async (req) =>
@@ -334,6 +353,38 @@ export function accounts(app: FastifyInstance, dir: string, password?: string) {
       }
       store.updateProfile({ ...store.profile(), avatar: pic })
       return current(req).view()
+    })
+    api.post('/account/proxy', authRate, async (req, reply) => {
+      const input = z.object({ ticket, proxy: proxyField.nullable() }).strict().parse(req.body)
+      const s = authorize(req, input.ticket)
+      const account = s.owner
+      if ([...account.runtimes.values()].some((p) => p.isBusy()))
+        throw new InputError('Wait for the current sync to finish.')
+      const proxy = input.proxy ? normalizeProxy(input.proxy) : undefined
+      const state = secureChange(req, reply, s, { ...account.store.profile(), proxy })
+      // Stop the old route across every portfolio. Previously queued jobs
+      // keep the now-cancelled lifetime and cannot switch to a direct route.
+      account.life.close()
+      discardArtwork(account.life.id)
+      for (const p of account.runtimes.values()) p.stream.close()
+      account.feeds.clear()
+      account.life = lifetime(proxy)
+      return state
+    })
+    api.post('/account/proxy/test', authRate, async (req) => {
+      if (!owner(req).store.profile().proxy) throw new InputError('Save a proxy before testing.')
+      try {
+        const r = await portfolioFetch('https://api.kraken.com/0/public/Time', {
+          redirect: 'error',
+          signal: scopedSignal(AbortSignal.timeout(9000)),
+        })
+        if (r.ok && (await r.json()).result?.unixtime) return { ok: true }
+      } catch {
+        /* Never expose upstream or proxy details. */
+      }
+      throw new InputError(
+        'Could not reach Kraken through the proxy. Check its address, access and credentials.',
+      )
     })
     api.post('/account/password', authRate, async (req, reply) => {
       const input = z.object({ ticket, password: passwordField }).strict().parse(req.body)
@@ -387,6 +438,24 @@ export function accounts(app: FastifyInstance, dir: string, password?: string) {
       s.listedUsers = users.names()
       return { users: [...s.listedUsers.keys()] }
     }
+    api.get('/server', async (req, reply) => {
+      if (owner(req).uid !== 'admin') return reply.code(403).send({ error: 'Administrator access required.' })
+      return users.adminSettings()
+    })
+    api.post('/server', authRate, async (req, reply) => {
+      if (owner(req).uid !== 'admin') return reply.code(403).send({ error: 'Administrator access required.' })
+      const input = z
+        .discriminatedUnion('action', [
+          z.object({ action: z.literal('save'), ticket, settings: settingsField }).strict(),
+          z.object({ action: z.literal('invite'), ticket }).strict(),
+          z.object({ action: z.literal('revoke'), ticket, id: z.string().uuid() }).strict(),
+        ])
+        .parse(req.body)
+      authorize(req, input.ticket)
+      if (input.action === 'save') return users.configure(input.settings)
+      if (input.action === 'invite') return users.invite()
+      return users.revoke(input.id)
+    })
     api.get('/users', async (req, reply) => {
       if (owner(req).uid !== 'admin') return reply.code(403).send({ error: 'Administrator access required.' })
       return usernames(session(req)!)

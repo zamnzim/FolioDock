@@ -1,11 +1,11 @@
 import { chromium } from 'playwright'
-import { makeApp } from '../server/app.ts'
+import { seededApp } from '../test/fixture.ts'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-const server = await makeApp(await mkdtemp(join(tmpdir(), 'fd-preview-')), randomUUID())
+const server = await seededApp(await mkdtemp(join(tmpdir(), 'fd-preview-')), randomUUID(), true)
 const url = await server.listen({ host: '127.0.0.1', port: 0 })
 const browser = await chromium.launch()
 try {

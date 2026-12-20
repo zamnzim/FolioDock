@@ -1,4 +1,4 @@
-import { scopedSignal, cacheKey } from './access.ts'
+import { scopedSignal, cacheKey, currentProxy, portfolioFetch } from './access.ts'
 import type { Position } from '../shared/model.ts'
 import { publicEvm } from '../shared/evm.ts'
 import { chainId } from '../shared/locations.ts'
@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto'
 import dns from 'node:dns/promises'
 import https from 'node:https'
 import { isIP } from 'node:net'
-import ipaddr from 'ipaddr.js'
+import { publicAddress } from './proxy.ts'
+export { publicAddress } from './proxy.ts'
 
 const maxImage = 24 * 1024 * 1024
 const cacheLimit = 64 * 1024 * 1024
@@ -64,12 +65,6 @@ export function artwork(
   return { artUrl: url.href, logo: 'nft/' + digest, ...(metadata && { artMetadata: true }) }
 }
 
-export function publicAddress(address: string) {
-  if (!isIP(address)) return false
-  const ip = ipaddr.parse(address)
-  return ip.range() === 'unicast' && (ip.kind() === 'ipv4' || (ip.toByteArray()[0] & 0xe0) === 0x20)
-}
-
 // Resolve once, reject mixed public/private answers, and pin the socket to
 // the validated IP. TLS still checks the original name. Never follow redirects.
 async function read(url: URL, limit: number, signal: AbortSignal) {
@@ -78,17 +73,20 @@ async function read(url: URL, limit: number, signal: AbortSignal) {
   if (!answers.length || answers.some((a) => !publicAddress(a.address))) throw Error('Blocked address')
   const target = answers.find((a) => a.family === 4) ?? answers[0]
   signal.throwIfAborted()
+  const headers = {
+    host: url.hostname,
+    'user-agent': 'FolioDock/0.11 (+https://github.com/zamnzim/FolioDock)',
+    'accept-encoding': 'identity',
+    accept: limit === maxImage ? 'image/png,image/gif,image/jpeg,image/webp' : 'application/json',
+  }
+  const proxy = currentProxy()
+  if (proxy) return proxy.image(url, target.address, headers, limit, signal)
   return new Promise<Buffer>((resolve, reject) => {
     const req = https.get(
       {
         hostname: target.address,
         servername: url.hostname,
-        headers: {
-          host: url.hostname,
-          'user-agent': 'FolioDock/0.7 (+https://github.com/zamnzim/FolioDock)',
-          'accept-encoding': 'identity',
-          accept: limit === maxImage ? 'image/png,image/gif,image/jpeg,image/webp' : 'application/json',
-        },
+        headers,
         path: url.pathname,
         signal,
         agent: false,
@@ -248,7 +246,7 @@ async function contractMetadata(token: NonNullable<ReturnType<typeof evmToken>>,
     for (const selector of ['c87b56dd', '0e89341c']) {
       signal.throwIfAborted()
       try {
-        const res = await fetch('https://' + host, {
+        const res = await portfolioFetch('https://' + host, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           redirect: 'error',

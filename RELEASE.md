@@ -1,36 +1,38 @@
-FolioDock 0.10.0 introduces **separate encrypted user accounts**. Each user has their own portfolios, API keys, history and settings. Provider requests and automatic refresh stop after that user's last session ends.
+FolioDock 0.11.0 adds **registration controls, single-use invitations, browser setup, an optional public demo and per-user proxy settings**.
 
-- Sign in as **admin** with the original `FOLIODOCK_PASSWORD` or the generated password. Other users choose **Create account** on the sign-in page.
-- Open your avatar in the header to change your username, choose an emoji or synced NFT, change your password, and manage passkeys and authenticator apps. Passkeys require an HTTPS hostname or localhost. Save single-use recovery codes offline.
-- Passwords are required for decryption and cannot be reset. Only the original administrator sees **Users**, with usernames and a delete action. Renaming the administrator keeps this permission.
+- Administrators can open **Server Settings** to choose **Open**, **Invite only** or **Closed** registration. Invitations expire after seven days and can be revoked.
+- **Display demo portfolio** is off by default. When enabled, visitors see a sample portfolio with sign-in and registration options that reflect your policy.
+- Everyone can configure their own HTTP or HTTPS proxy in **Proxy Settings**. Credentials are encrypted with the account. Portfolio requests stop if the proxy is unavailable.
 
-See the [account guide and screenshots](https://github.com/zamnzim/FolioDock/blob/v0.10.0/README.md#accounts-and-security).
+The sidebar and sign-in screen also link to [GitHub](https://github.com/zamnzim/FolioDock) and [Report an issue](https://github.com/zamnzim/FolioDock/issues).
+
+See [registration and invitations](https://github.com/zamnzim/FolioDock/blob/v0.11.0/README.md#registration-and-demo) and [outbound proxy setup](https://github.com/zamnzim/FolioDock/blob/v0.11.0/README.md#outbound-proxy).
 
 ### Upgrade
 
-**Back up the entire data volume** and keep your original `.env` and volume mount. Restrict access to trusted users before starting. Anyone who can reach the login screen can register.
+Back up the entire data volume, keep the same mount and use your existing Compose directory. For Compose using `latest`, run the following commands.
 
-For Compose using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. Existing portfolios migrate to **admin** automatically. Sign in to resume refreshes. Keep the full volume for future backups, including the user directory. Restore your pre-upgrade backup if you need to roll back.
+```sh
+docker compose pull
+docker compose up -d --wait
+```
 
-### Install on a server
+Existing accounts skip setup. Sign in with your current credentials. FolioDock no longer reads `FOLIODOCK_PASSWORD`. Remove the old variable once you have saved your password securely. Keep the `.env` file for Compose.
 
-Save `compose.yaml` and `example.env` in the same directory on the server. Compose publishes port 3000 on all host interfaces by default. For localhost or SSH-only access, change `3000:3000` to `127.0.0.1:3000:3000` first.
+**Registration remains open on upgrade.** Restrict server access until you select your preferred policy in **Server Settings**. If you unexpectedly see setup on an existing installation, check your data volume before continuing.
 
-For a new installation, create the required `.env` file. Keep your original file when upgrading.
+### New installation
+
+Save `compose.yaml` and `example.env` beside one another. Compose publishes port 3000 on all interfaces. Use `127.0.0.1:3000:3000` for localhost or SSH-only access. Sign in to GHCR if needed.
 
 ```sh
 test -f .env || (umask 077 && cp example.env .env)
-```
-
-The default image is `ghcr.io/zamnzim/foliodock:latest`. Sign in to GHCR if needed, then run the following commands.
-
-```sh
 docker compose up -d --wait
-docker compose exec foliodock cat /data/access-code
+docker compose exec foliodock cat /data/setup-code
 ```
 
-For an offline install, download the `amd64` or `arm64` archive and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with the loaded version tag and run `docker compose up -d --pull never --wait`.
+Open http://localhost:3000 on the Docker host or use an SSH tunnel. Enter the one-time code, choose the administrator username and password, and configure registration and demo visibility. Keep the password safe. It cannot be reset.
 
-Open http://127.0.0.1:3000 on the host or use an SSH tunnel. On a new installation, sign in as **admin** with the generated password. If you set `FOLIODOCK_PASSWORD`, skip the access-code command and use your configured password instead.
+For an offline install, download the archive for your architecture and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with `0.11.0` and use `docker compose up -d --pull never --wait`.
 
-See the [installation and coverage guide](https://github.com/zamnzim/FolioDock#readme) for remote access, API permissions, supported providers, and backup instructions. Network and protocol coverage depends on your providers. Unsupported positions can be recorded manually.
+See the [deployment guide](https://github.com/zamnzim/FolioDock/blob/v0.11.0/README.md) for Docker run, proxy permissions, backups and screenshots.

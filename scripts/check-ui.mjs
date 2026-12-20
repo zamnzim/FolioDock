@@ -2,7 +2,7 @@ import { chromium } from 'playwright'
 import { classify } from '../server/extra.ts'
 import { portfolioView } from '../server/store.ts'
 import { networks } from '../shared/model.ts'
-import { makeApp } from '../server/app.ts'
+import { seededApp } from '../test/fixture.ts'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 
 const pass = randomUUID()
-const app = await makeApp(await mkdtemp(join(tmpdir(), 'fd-ui-')), pass)
+const app = await seededApp(await mkdtemp(join(tmpdir(), 'fd-ui-')), pass, true)
 const url = await app.listen({ host: '127.0.0.1', port: 0 })
 const browser = await chromium.launch()
 try {
@@ -23,7 +23,7 @@ try {
   const text = (label) => page.getByText(label, { exact: true }).first()
   const nav = (name) => page.getByRole('link', { name, exact: true }).click()
   await page.goto(url)
-  await click('Explore demo')
+  await page.locator('.demo-notice').waitFor()
   await text('Total balance').waitFor()
   assert.equal(await page.locator('.overview-positions .stake').count(), 2)
   assert.equal(await page.locator('.defi-list .stake').count(), 0)
@@ -437,11 +437,10 @@ try {
   assert.equal(await page.locator('.portfolio-select').count(), 1)
   await text('Sign out').click()
   await click('Sign out')
-  await page.locator('.lock-screen').waitFor()
+  await page.locator('.demo-notice').waitFor()
   await page.reload()
-  await page.locator('.lock-card input').first().waitFor()
-  assert.equal(await page.getByText('Demo portfolio', { exact: true }).count(), 0)
-  assert.equal(await page.locator('.big-number').count(), 0)
+  await page.locator('.demo-notice').waitFor()
+  await click('Log in')
   await field('Username', 'admin')
   await field('Password', pass)
   await click('Sign in')

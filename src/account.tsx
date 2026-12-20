@@ -16,6 +16,8 @@ import {
   Trash2,
   UserRound,
   UsersRound,
+  Server,
+  Network,
 } from 'lucide-react'
 import {
   startAuthentication,
@@ -26,13 +28,15 @@ import {
 import { emojis, type UserView, type Avatar, type ArtworkChoice, type Method } from '../shared/identity.ts'
 import { type Modal, request, useUI } from './context.ts'
 
-const message = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.')
-const usernameHint = 'Use 3–32 letters, numbers, dots, hyphens or underscores. Start with a letter or number.'
-const newPassword = (a: string, b: string) => {
+export const message = (err: unknown) =>
+  err instanceof Error ? err.message : 'Something went wrong. Try again.'
+export const usernameHint =
+  'Use 3–32 letters, numbers, dots, hyphens or underscores. Start with a letter or number.'
+export const newPassword = (a: string, b: string) => {
   if (a !== b) throw new Error('Passwords do not match.')
   if (a.length < 12 || !a.trim()) throw new Error('Use at least 12 characters.')
 }
-function Password({
+export function Password({
   title = 'Password',
   name = 'password',
   fresh = false,
@@ -68,14 +72,14 @@ function Password({
     </label>
   )
 }
-function ErrorText({ error }: { error: string }) {
+export function ErrorText({ error }: { error: string }) {
   return error ? (
     <p role="alert" className="down">
       {error}
     </p>
   ) : null
 }
-function Name({ value, change }: { value: string; change: (name: string) => void }) {
+export function Name({ value, change }: { value: string; change: (name: string) => void }) {
   return (
     <label>
       Username
@@ -103,20 +107,21 @@ type Step = {
   options?: PublicKeyCredentialRequestOptionsJSON
   password: string
 }
-type Verify = { title: string; action: (ticket: string) => Promise<void>; cancel: () => void }
+export type Verify = { title: string; action: (ticket: string) => Promise<void>; cancel: () => void }
 export function AccessForm({
   next,
-  explore,
+  signup = false,
   modal = false,
   verify,
 }: {
   next?: Modal
-  explore?: () => void
+  signup?: boolean
   modal?: boolean
   verify?: Verify
 }) {
-  const { accept, open, go, data } = useUI()
-  const [creating, setCreating] = useState(false)
+  const { accept, open, go, data, access } = useUI()
+  const [register, setCreating] = useState(signup)
+  const creating = register && access.registration !== 'closed'
   const [username, setUsername] = useState(verify ? data.user!.username : '')
   const [step, setStep] = useState<Step>()
   const [error, setError] = useState('')
@@ -141,6 +146,7 @@ export function AccessForm({
         verify ? 'account/verify' : creating ? 'register' : 'login',
         {
           username: username.trim(),
+          ...(creating && access.registration === 'invite' ? { invite: f?.get('invite') } : {}),
           password,
           ...(step
             ? { challenge: step.challenge, ...(passkey ? { assertion } : { code: f?.get('code') }) }
@@ -263,6 +269,18 @@ export function AccessForm({
             <input type="hidden" autoComplete="username" value={username} />
           )}
           {creating && <small className="hint">{usernameHint}</small>}
+          {creating && access.registration === 'invite' && (
+            <label>
+              Invitation code
+              <input
+                name="invite"
+                required
+                autoComplete="off"
+                placeholder="Code from the administrator"
+                maxLength={80}
+              />
+            </label>
+          )}
           <Password fresh={creating} title={verify ? 'Current password' : 'Password'} />
           {creating && <Password fresh title="Confirm password" name="confirm" />}
           <ErrorText error={error} />
@@ -275,35 +293,27 @@ export function AccessForm({
             </button>
           ) : (
             <>
-              <p className="register-toggle">
-                {creating ? 'Already have an account?' : 'New to FolioDock?'}{' '}
-                <button
-                  className="link"
-                  disabled={pending}
-                  type="button"
-                  onClick={() => {
-                    setCreating(!creating)
-                    setError('')
-                  }}
-                >
-                  {creating ? 'Sign in' : 'Create account'}
-                </button>
-              </p>
-              {!creating && (
-                <details>
-                  <summary>First time signing in as admin?</summary>
-                  <p>
-                    Use <b>admin</b> and the original FolioDock password. If Docker generated it, run this on
-                    the server.
-                  </p>
-                  <code>docker compose exec foliodock cat /data/access-code</code>
-                  <p>After changing your credentials, use the new username and password.</p>
-                </details>
-              )}
-              {explore && !creating && (
-                <button type="button" className="secondary" disabled={pending} onClick={explore}>
-                  Explore demo
-                </button>
+              {access.registration === 'closed' ? (
+                <p className="register-toggle">New registrations are closed.</p>
+              ) : (
+                <p className="register-toggle">
+                  {creating
+                    ? 'Already have an account?'
+                    : access.registration === 'invite'
+                      ? 'Have an invitation?'
+                      : 'New to FolioDock?'}{' '}
+                  <button
+                    className="link"
+                    disabled={pending}
+                    type="button"
+                    onClick={() => {
+                      setCreating(!creating)
+                      setError('')
+                    }}
+                  >
+                    {creating ? 'Sign in' : 'Create account'}
+                  </button>
+                </p>
               )}
             </>
           )}
@@ -351,7 +361,7 @@ export function UserMenu({ user }: { user: UserView }) {
       document.removeEventListener('keydown', escape)
     }
   }, [expanded])
-  const choose = (kind: 'profile' | 'security' | 'users' | 'logout') => {
+  const choose = (kind: 'profile' | 'security' | 'users' | 'logout' | 'server' | 'proxy') => {
     setExpanded(false)
     open({ kind })
   }
@@ -382,6 +392,16 @@ export function UserMenu({ user }: { user: UserView }) {
             <ShieldCheck />
             Security Settings
           </button>
+          <button onClick={() => choose('proxy')}>
+            <Network />
+            Proxy Settings
+          </button>
+          {user.admin && (
+            <button onClick={() => choose('server')}>
+              <Server />
+              Server Settings
+            </button>
+          )}
           {user.admin && (
             <button onClick={() => choose('users')}>
               <UsersRound />

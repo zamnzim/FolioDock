@@ -1,6 +1,6 @@
 import { makeApp } from './app.ts'
 const dir = process.env.DATA_DIR || './data'
-const app = await makeApp(dir, process.env.FOLIODOCK_PASSWORD)
+const app = await makeApp(dir)
 const url = await app.listen({
   host: process.env.HOST || '127.0.0.1',
   port: Number(process.env.PORT || 3000),

@@ -2,7 +2,7 @@
 
 A self-hosted, read-only crypto and DeFi dashboard. Each user can manage multiple portfolios encrypted with their own password. Track tokens, tokenized stocks, NFTs, Coinbase and Kraken balances, staking rewards, liquidity pools, daily movers, wallet transfers, average entry and trade P&L in one place.
 
-[Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Accounts and security](#accounts-and-security) · [Portfolios](#managing-portfolios) · [EVM coverage](#all-evm-networks) · [Assets and totals](#assets-and-totals) · [API status](#api-status-and-fallbacks) · [Screenshots](#screenshots) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
+[Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Accounts and security](#accounts-and-security) · [Invitations](#registration-and-demo) · [Proxies](#outbound-proxy) · [Portfolios](#managing-portfolios) · [EVM coverage](#all-evm-networks) · [Assets and totals](#assets-and-totals) · [API status](#api-status-and-fallbacks) · [Screenshots](#screenshots) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
 
 [![Sample portfolio showing the 30-day balance chart, asset allocation and biggest daily movers](docs/screenshots/dashboard.png)](docs/overview.png)
 
@@ -12,17 +12,17 @@ A self-hosted, read-only crypto and DeFi dashboard. Each user can manage multipl
 
 1. [Get the image](#get-the-image) on your Docker host.
 2. Choose **one** deployment method. [Docker Compose](#docker-compose) keeps server settings in a file. [Docker run](#docker-run) starts the same image with a single command.
-3. [Open the dashboard](#first-login) and sign in as `admin`.
+3. [Open the dashboard](#first-login) and follow the setup wizard. Existing users go straight to sign-in or the optional demo.
 
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.10.0`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.11.0`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
-| Storage | A named Docker volume mounted at `/data` holds the user directory, encrypted accounts and any generated admin password. |
-| Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. You can explore the demo without API keys. |
+| Storage | A named Docker volume mounted at `/data` holds the user directory, server settings and encrypted accounts. |
+| Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. An optional [per-user proxy](#outbound-proxy) can route these requests. The demo uses sample data. |
 
-The commands below use a POSIX shell. For Compose, check that `docker compose version` works. If you want to supply your own password, read [Configuration](#configuration) **before the first start**.
+The commands below use a POSIX shell. For Compose, check that `docker compose version` works. Set up the administrator in your browser. No password environment variable is required.
 
 ## Get the image
 
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.10.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.10.0) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.10.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.10.0-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.11.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.11.0) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.11.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.11.0-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.10.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.11.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.10.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.11.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -82,7 +82,7 @@ volumes:
 ```
 
 > [!WARNING]
-> Docker [publishes port 3000 on all host interfaces](https://docs.docker.com/engine/network/port-publishing/#setting-the-default-bind-address-for-containers) by default. **Anyone who can reach the login page can create an account** and use server resources. Restrict access to trusted networks, a VPN or an authenticated proxy. For local access or an SSH tunnel only, change the mapping to `127.0.0.1:3000:3000` before starting.
+> Docker [publishes port 3000 on all host interfaces](https://docs.docker.com/engine/network/port-publishing/#setting-the-default-bind-address-for-containers) by default. With **Open** registration, anyone who can reach the login page can create an account and use server resources. Restrict access to trusted networks, a VPN or an authenticated proxy. For local access or an SSH tunnel only, change the mapping to `127.0.0.1:3000:3000` before starting.
 
 **3. Create the required `.env` file.** This command preserves an existing file. You can keep the defaults or [customize the settings](#configuration) before startup.
 
@@ -97,10 +97,10 @@ docker compose up -d --wait
 docker compose ps
 ```
 
-**5. Get your generated password.** Keep the output private. Skip this step if you set `FOLIODOCK_PASSWORD`.
+**5. On a new server only**, get the one-time setup code. Keep it private and enter it in the [setup wizard](#first-login). Skip this step on upgrades.
 
 ```sh
-docker compose exec foliodock cat /data/access-code
+docker compose exec foliodock cat /data/setup-code
 ```
 
 Continue to [First login](#first-login).
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.10.0
+  ghcr.io/zamnzim/foliodock:0.11.0
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -127,18 +127,22 @@ docker run -d \
 docker inspect --format '{{.State.Health.Status}}' foliodock
 ```
 
-**3. Get your generated password** once the container reports `healthy`. Keep the output private. Skip this step if you supplied a password.
+**3. On a new server only**, get the one-time setup code once the container reports `healthy`.
 
 ```sh
-docker exec foliodock cat /data/access-code
+docker exec foliodock cat /data/setup-code
 ```
 
 ## First login
 
-- **Administrator** — Sign in as `admin` with the original `FOLIODOCK_PASSWORD` or the generated password from `/data/access-code`. An upgrade assigns all existing portfolios, wallets, keys, settings and history to this account. Use your current credentials if you have changed them.
-- **Other users** — Select **Create account** on the sign-in screen. Choose a unique username and a password of 12–512 characters. Each new user starts with an empty **My portfolio**. The first successful sign-in or registration retires the optional demo.
+**New installation** — Open the local or remote address below. Enter the setup code from Docker, keep `admin` or choose another username, and set a password of 12–512 characters. Select **Continue**, choose a [registration policy and demo setting](#registration-and-demo), then select **Finish setup**. FolioDock deletes the setup code and signs you in. Save your password in a password manager.
+**Upgrading** — Sign in with your current username, password and any second factor. The setup wizard only appears on an empty installation. If you see it unexpectedly, check your volume mount before creating anything. For versions before 0.10.0, sign in as `admin` with the original password. If Docker generated that password, it remains in `/data/access-code` on the old volume.
 
-![Sign in or create your own account](docs/screenshots/unlock.png)
+**Other users** — Choose **Create account** on the sign-in screen or **Sign up free** in the demo. If the server requires an invitation, choose **Use invite** or **Create account** and enter the private code. Registration is unavailable when the administrator has closed it.
+
+| First launch | Existing server |
+| --- | --- |
+| ![One-time setup with an administrator username and password](docs/screenshots/first-run.png) | ![Sign in or create your own account](docs/screenshots/unlock.png) |
 
 ### Local computer
 
@@ -189,10 +193,42 @@ Open your avatar in the top bar.
 - **Add passkey** registers a device or security key. For [WebAuthn](https://developer.mozilla.org/en-US/docs/Web/API/Web_Authentication_API), use the same HTTPS hostname each time or open [http://localhost:3000](http://localhost:3000) locally. For the SSH tunnel above, use [http://localhost:3001](http://localhost:3001). FolioDock disallows IP addresses for passkeys. Set [`FOLIODOCK_ORIGIN`](#configuration) behind a reverse proxy.
 - **Add authenticator** displays a QR code and a manual setup key. Enter a six-digit code from your app to finish. Each code works once. Wait for a fresh code before verifying another change.
 - After enabling either method, sign in with your password and **one** saved method. Choose **Generate recovery codes** and save them offline. Each recovery code works once in place of a second factor. The trash icon removes a method. Removing the last method disables two-step verification and clears recovery codes.
-- **Users** appears only for the original administrator, even after a rename. It lists usernames and lets the administrator permanently delete another account after confirmation. Deletion ends that user's sessions and removes their saved portfolios. Administrators cannot open other people's portfolios, see their keys or reset passwords. New accounts are created only from the sign-in screen.
+- **Users** appears only for the original administrator, even after a rename. It lists usernames and lets the administrator permanently delete another account after confirmation. Deletion ends that user's sessions and removes their saved portfolios. Administrators cannot open other people's portfolios, see their keys or reset passwords. New users register themselves.
 
 > [!IMPORTANT]
 > **Save your password.** There is no password reset. Passkeys and recovery codes still require the password that decrypts your data. If you lose every second factor and all recovery codes, you cannot sign in.
+
+### Registration and demo
+
+Open your avatar → **Server Settings** as the administrator. Choose a mode and select **Save server settings**. Confirm your identity with your password and any enabled second factor.
+
+| Mode | Who can create an account |
+| --- | --- |
+| **Open** (default) | Anyone who can reach this installation. |
+| **Invite only** | Anyone with a valid single-use invitation code. |
+| **Closed** | Nobody. Existing users can still sign in. |
+
+In **Invite only** mode, select **Generate invite code**. Copy the code while it is visible and share it privately. Each code expires after seven days and works once. Use the trash icon to revoke an unused code. Switching away from **Invite only** revokes all remaining invitations.
+
+**Display demo portfolio** is off by default. Enable it to show a clearly labeled sample dashboard to signed-out visitors. The upper-right controls reflect the registration policy. The demo uses sample holdings and prices, with no access to saved portfolios, credentials or provider accounts.
+
+![Public demo with Log in and Sign up free in the upper right](docs/screenshots/public-demo.png)
+
+### Outbound proxy
+
+Open your avatar → **Proxy Settings**. All users, including the administrator, can route their own portfolio requests through an HTTP or HTTPS proxy that supports [CONNECT tunnels](https://github.com/nodejs/undici/blob/main/docs/docs/api/ProxyAgent.md).
+
+1. Enter the proxy origin, for example `https://proxy.example.org:8443`. Enter any username and password in the separate fields. Use a trusted HTTPS proxy when supplying credentials.
+2. Choose **Save proxy** and verify your identity. The setting applies to all your portfolios and signs out your other sessions. Credentials are encrypted with your account. Re-enter them when editing the proxy.
+3. Select **Test proxy** to request [Kraken's public server time](https://docs.kraken.com/api/docs/rest-api/get-server-time/) without sending an exchange key. If the test fails, check the proxy, its credentials and any provider restrictions. Select **Remove proxy** to return to direct connections.
+
+| Administrator controls | Each user's outbound connection |
+| --- | --- |
+| ![Registration, demo and invitation options](docs/screenshots/server-settings.png) | ![Proxy settings with optional authentication](docs/screenshots/proxy-settings.png) |
+
+Wallet and exchange syncs, automatic refreshes, price history, live market streams, remote icons and NFT requests use the saved proxy. **If it fails, requests cannot fall back to a direct connection.** Browser traffic to FolioDock and local DNS checks for proxy and artwork addresses stay separate. Artwork hosts must still resolve to public addresses. An outbound proxy can see destination addresses. Use one you trust.
+
+For a private proxy on the same Docker network or LAN, the server operator must explicitly allow its exact origin in [Configuration](#configuration). For example, set `FOLIODOCK_TRUSTED_PROXIES=http://proxy:3128`, recreate the container, then enter the same URL in Proxy Settings. Only allow dedicated proxies that every account on this server may contact.
 
 ### Wallet inputs
 
@@ -350,7 +386,7 @@ EVM token and DeFi lookups can fall back from DeBank to Zerion and then to explo
 - **All EVM networks** checks Ethereum for NFTs by default. OpenSea, Zerion and Blockscout extend the scan to their supported networks. A Blockscout PRO key can enable Robinhood Chain NFT discovery where the plan allows. Individual chain wallets query that network when supported. On Ethereum the token holdings endpoint supplies NFT identifiers and metadata, with a second route available if it fails.
 - **Base and Polygon** use public RPCs for native balances, common ERC-20 contracts and previously discovered holdings. Use OpenSea, Zerion or a working Blockscout PRO key to discover new NFTs on these two networks. If discovery fails, FolioDock can check ownership of up to 50 saved items via [ERC-721](https://eips.ethereum.org/EIPS/eip-721) or [ERC-1155](https://eips.ethereum.org/EIPS/eip-1155) per network.
 - Discovery is limited to 1,000 NFTs per provider and network, with floor requests for up to 24 collections per network per refresh. Provider coverage, spam filtering and missing metadata may affect results. Unpriced NFTs show a dash and contribute nothing to totals.
-- **Artwork privacy** depends on your setting. When enabled, the artwork host or gateway can see your server’s IP address and the requested file. FolioDock only fetches links associated with your holdings. The [artwork proxy](server/artwork.ts) checks HTTPS destinations, rejects private addresses and redirects, and serves supported PNG, JPEG, WebP and GIF files up to 24 MiB. If a preview is missing or broken on Robinhood Chain or another supported EVM network, FolioDock can query the contract’s ERC-721 `tokenURI` or ERC-1155 `uri` using the contract and token ID. IPFS requests can try Pinata, ipfs.io and dweb.link. Arweave links use arweave.net. Images that require a signature, a redirect or an unsupported format may show a placeholder.
+- **Artwork privacy** depends on your setting. When enabled, the artwork host or gateway can see the IP address of the server or proxy and the requested file. FolioDock only fetches links associated with your holdings. The [artwork proxy](server/artwork.ts) checks HTTPS destinations, rejects private addresses and redirects, and serves supported PNG, JPEG, WebP and GIF files up to 24 MiB. If a preview is missing or broken on Robinhood Chain or another supported EVM network, FolioDock can query the contract’s ERC-721 `tokenURI` or ERC-1155 `uri` using the contract and token ID. IPFS requests can try Pinata, ipfs.io and dweb.link. Arweave links use arweave.net. Images that require a signature, a redirect or an unsupported format may show a placeholder.
 
 ## Configuration
 
@@ -358,14 +394,14 @@ EVM token and DeFi lookups can fall back from DeBank to Zerion and then to explo
 
 | Setting in `.env` | Default | Purpose |
 | --- | --- | --- |
-| `FOLIODOCK_PASSWORD` | Empty | Initial admin password, 12–512 characters. Leave empty on a fresh install to generate `/data/access-code`. Keep the original setting for the first upgrade from a single-user installation. |
+| `FOLIODOCK_TRUSTED_PROXIES` | Empty | Optional comma-separated list of exact private proxy origins including scheme and port. Public proxy addresses work without this setting. |
 | `FOLIODOCK_ORIGIN` | Empty | Public origin for passkeys, including any nonstandard port, e.g. `https://folio.example.com`. An HTTPS origin also enables secure cookies. |
 | `SECURE_COOKIE` | `false` | Set to `true` for HTTPS-only access. |
 
 Set the image tag and host port directly in `compose.yaml` or the `docker run` command. For example, `8080:3000` uses host port 8080 and keeps the container on port 3000. Run `docker compose up -d` to apply changes to a Compose deployment.
 
 > [!IMPORTANT]
-> After account setup, use **Security Settings** to change your password. Editing `.env` cannot reset it. A generated access-code file contains the original password only. Change the admin password after first sign-in to keep the current password separate from the Docker volume and deployment configuration.
+> FolioDock ignores `FOLIODOCK_PASSWORD`. You can remove it from `.env` after saving your current password securely. Keep the `.env` file itself for Compose. Change passwords in **Security Settings**.
 
 For a permanent remote URL, use an HTTPS reverse proxy, limit access to trusted users, keep the backend port private and set `FOLIODOCK_ORIGIN` to the exact public origin. For direct local HTTP, leave it blank and keep `SECURE_COOKIE=false`.
 
@@ -399,11 +435,11 @@ docker cp foliodock:/data "$HOME/foliodock-backup-$(date +%Y%m%d-%H%M%S)"
 docker start foliodock
 ```
 
-Back up the **entire** volume, including `users.json`, `portfolio.enc`, `users/` and any generated access code. Encrypt backups separately. To restore, stop the service, restore the complete backup at the volume root with ownership UID 1000, then start the service. Each person needs the password and second factor valid at backup time. Restoring an older backup can reinstate deleted accounts and used recovery codes.
+Back up the **entire** volume, including `users.json`, `portfolio.enc`, `users/` and any legacy access code. Encrypt backups separately. To restore, stop the service, restore the complete backup at the volume root with ownership UID 1000, then start the service. Each person needs the password and second factor valid at backup time. Restoring an older backup can reinstate deleted accounts, invitations and used recovery codes. Review them after restoring.
 
 ### Update FolioDock
 
-Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep the original `.env` and data volume. On the first start of 0.10.0 or later, FolioDock assigns the existing encrypted library to **admin**. Releases before 0.5.0 move into **My portfolio**. To roll back, restore the complete pre-upgrade backup. Sign in and select **Refresh balances** to resume sync.
+Back up first and check the [latest release](https://github.com/zamnzim/FolioDock/releases/latest). Keep your data volume and Compose project directory. Existing administrators, including renamed ones, skip setup. Servers upgrading from 0.10.0 retain open registration and start with the demo off. Older single-user portfolios belong to **admin**. Sign in and review **Server Settings** before opening access to others. To roll back, restore the complete pre-upgrade backup.
 
 - **Docker Compose** — Run `docker compose pull`, then `docker compose up -d --wait` in the same project directory to update `latest`. To stay on a specific release, replace `latest` with its version in `compose.yaml`.
 - **Docker run** — Pull the new image first. Run `docker stop foliodock` and `docker rm foliodock`. Repeat the [run command](#docker-run) with the new tag, the same volume and your original options.
@@ -417,14 +453,18 @@ Back up first and check the [latest release](https://github.com/zamnzim/FolioDoc
 | Symptom | What to check |
 | --- | --- |
 | `denied` or `unauthorized` on pull | Confirm your GitHub account has package access and sign in again with a classic token that has `read:packages`. You can also [load the archive](#get-the-image). |
-| Compose cannot find `.env` | Copy [example.env](example.env) to `.env` beside `compose.yaml`. For an existing portfolio, restore the original password settings. |
+| Compose cannot find `.env` | Copy [example.env](example.env) to `.env` beside `compose.yaml`. Preserve your original origin, port and HTTPS settings. |
 | Port 3000 is in use | Change the host port in [Configuration](#configuration). Keep the container port at 3000. |
 | Browser cannot connect | Run `curl -fsS http://127.0.0.1:3000/api/health` on the Docker host. Expect `{"ok":true}`. For a remote host, check the SSH tunnel and use local port 3001. |
-| `/data/access-code` is missing | If you supplied `FOLIODOCK_PASSWORD`, use that for the first admin login. If you changed your password in the app, use your current password. |
-| Startup fails after an update | Confirm the original volume is mounted at `/data` and the original password settings are still in use. |
-| Dashboard shows sample balances | Sign in or create an account to exit the demo. If the demo reappears after setup, check that the original volume is mounted. |
+| `/data/setup-code` is missing | The code exists only before setup. On an existing server, sign in using your current credentials. On a new server, check the container logs and volume permissions. |
+| Startup fails after an update | Confirm the original complete volume is mounted at `/data`. Restore missing user directory or administrator files from backup. |
+| Dashboard shows sample balances | Use **Log in** in the demo banner. The administrator can turn off **Display demo portfolio** in **Server Settings**. |
 | NFT appears without artwork | Enable **Settings → Show NFT artwork**, refresh the wallet and open **Assets → NFTs**. If the [artwork hosts](#nft-coverage) are rate-limited, reopen the page later. |
 | Missing a Robinhood Chain holding | Refresh the wallet, confirm the address is on mainnet, set the minimum asset value to zero and check [EVM coverage](#all-evm-networks) and API status. |
+
+### Getting help
+
+Use **[GitHub](https://github.com/zamnzim/FolioDock)** to open the repository or **[Report an issue](https://github.com/zamnzim/FolioDock/issues)** to visit the issue tracker. Both links appear in the sidebar, mobile menu, setup wizard and sign-in screen. Review reports and screenshots for private addresses, balances, codes and credentials before posting.
 
 ## Screenshots
 
@@ -525,7 +565,7 @@ Public explorers can rate-limit or block requests. Check the account’s sync wa
 <details>
 <summary>Privacy and session details</summary>
 
-Each account has its own AES-256-GCM encrypted file with a separate salt and a key derived from that person's password using scrypt. The original admin file remains at `/data/portfolio.enc`. Other accounts use `/data/users/<id>/portfolio.enc`. The unencrypted `/data/users.json` contains usernames, internal IDs and setup state. Each encrypted file includes its portfolios, API credentials, history, avatar and second-factor data. Trust the host operator with the running server, which processes passwords and decrypted data during use.
+Each account has its own AES-256-GCM encrypted file with a separate salt and a key derived from that person's password using scrypt. The original admin file remains at `/data/portfolio.enc`. Other accounts use `/data/users/<id>/portfolio.enc`. The unencrypted `/data/users.json` contains usernames, internal IDs, registration policy, demo visibility and invitation digests and expiry times. Each encrypted file includes its portfolios, API credentials, proxy settings, history, avatar and second-factor data. Trust the host operator with the running server, which processes passwords and decrypted data during use.
 
 FolioDock uses an HTTP-only SameSite session cookie. Sessions expire after 12 hours or a restart. Closing a browser tab leaves the session active. Choose **Sign out** to end it immediately. Provider calls and scheduled refreshes run only for users with an active session. The last sign-out, expiry or deletion stops that user's feeds and pending requests. The eye icon only masks amounts on screen.
 
@@ -560,7 +600,7 @@ npm start
 
 Run `npm run check:evm` to test the configured public mainnets with a fixed public example address. It uses no saved wallets or API keys. Run `npm run screenshots` after building and installing Chromium to regenerate the README images from an isolated installation with synthetic data.
 
-For hot reload, run `npm run dev` and `npm run ui` in separate terminals. The Vite server proxies API requests to the loopback server on port 3000. The local generated password is in `data/access-code`. Use disposable development data.
+For hot reload, run `npm run dev` and `npm run ui` in separate terminals. The Vite server proxies API requests to the loopback server on port 3000. For a fresh development installation, read the setup code from `data/setup-code`. Use disposable development data.
 
 The [release workflow](.github/workflows/release.yml) tests a version tag, builds Linux amd64 and arm64 images, publishes them to GHCR and attaches `compose.yaml`, `example.env`, compressed Docker archives and checksums to the GitHub release.
 

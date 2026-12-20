@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { artwork, nftImage, publicAddress, rasterType } from '../server/artwork.ts'
-import { makeApp } from '../server/app.ts'
+import { seededApp } from './fixture.ts'
 import { openStore } from '../server/store.ts'
 import { solItem } from '../server/solana-nfts.ts'
 
@@ -106,7 +106,7 @@ test('Only authenticated owners can load opt-in artwork. Both requests are pinne
     interval: 0,
     accounts: [{ id: 'one', network: 'solana', name: 'Solana', warnings: [], positions: [item] }],
   })
-  const app = await makeApp(dir, password)
+  const app = await seededApp(dir, password)
   t.after(() => app.close())
   const hosts: https.RequestOptions[] = []
   t.mock.method(dns, 'lookup', async () => [destination])
@@ -188,7 +188,7 @@ test('Saved Robinhood ERC-721 and ERC-1155 items resolve opt-in metadata through
       },
     ],
   })
-  const app = await makeApp(dir, password)
+  const app = await seededApp(dir, password)
   t.after(() => app.close())
   const rpc: string[] = [],
     hosts: string[] = []

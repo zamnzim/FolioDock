@@ -43,7 +43,17 @@ export default defineConfig({
   plugins: [react(), localIcons()],
   server: {
     fs: {
-      deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/data/**', '**/access-code', '**/*.enc*'],
+      deny: [
+        '.env',
+        '.env.*',
+        '*.{crt,pem}',
+        '**/.git/**',
+        '**/data/**',
+        '**/access-code',
+        '**/setup-code',
+        '**/users.json*',
+        '**/*.enc*',
+      ],
     },
     proxy: { '/api': 'http://127.0.0.1:3000' },
   },

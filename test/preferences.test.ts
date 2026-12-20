@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { makeApp } from '../server/app.ts'
+import { seededApp } from './fixture.ts'
 import { classify } from '../server/extra.ts'
 import { openStore, portfolioView, refresh, type State } from '../server/store.ts'
 import { livePrices } from '../server/live.ts'
@@ -48,7 +48,7 @@ test('Manual entries are encrypted, portfolio scoped and independent of the trad
   store.save(state)
   const second = store.create('Another')
   store.save(structuredClone(state), second)
-  const app = await makeApp(dir, password)
+  const app = await seededApp(dir, password)
   t.after(() => app.close())
   const login = await app.inject({
     method: 'POST',
@@ -136,7 +136,7 @@ test('Settings reprice immediately, survive reopening and never let a stale tick
   const state = makeState(btc)
   state.accounts[0].updated = Date.now()
   store.save(state)
-  const app = await makeApp(dir, password)
+  const app = await seededApp(dir, password)
   t.after(() => app.close())
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     assert.match(url, /api.coingecko.com/)

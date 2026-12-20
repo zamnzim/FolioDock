@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { makeApp } from '../server/app.ts'
+import { seededApp } from './fixture.ts'
 import { livePrices } from '../server/live.ts'
 import { openStore, record, type State } from '../server/store.ts'
 import { coin, prices } from '../server/providers.ts'
@@ -41,7 +41,7 @@ test('Live quotes share public requests and recalculate holdings, cutoffs and hi
   record(state)
   const lastSync = state.accounts[0].updated
   openStore(dir, password).save(state)
-  const app = await makeApp(dir, password)
+  const app = await seededApp(dir, password)
   t.after(() => app.close())
   const calls: string[] = []
   t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {

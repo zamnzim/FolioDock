@@ -1,7 +1,10 @@
+import { SetupWizard, ServerPanel, ProxySettings } from './administration.tsx'
 import { AccessForm, ProfileSettings, SecuritySettings, Users } from './account.tsx'
 import { useState, useRef, useEffect, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowUpRight,
+  GitFork,
+  Bug,
   ChevronRight,
   TriangleAlert,
   Trash2,
@@ -737,8 +740,24 @@ function Finder() {
     </div>
   )
 }
+const repository = 'https://github.com/zamnzim/FolioDock'
+export function ProjectLinks() {
+  return (
+    <div className="project-links">
+      <a href={repository} rel="noopener noreferrer" target="_blank">
+        <GitFork />
+        GitHub
+        <ArrowUpRight />
+      </a>
+      <a href={repository + '/issues'} rel="noopener noreferrer" target="_blank">
+        <Bug />
+        Report an issue
+        <ArrowUpRight />
+      </a>
+    </div>
+  )
+}
 export function LockScreen({
-  explore,
   loading,
   offline,
   retry,
@@ -746,8 +765,8 @@ export function LockScreen({
   loading: boolean
   offline: boolean
   retry: () => void
-  explore?: () => void
 }) {
+  const { access } = useUI()
   return (
     <div className="lock-screen">
       <section className="lock-card panel" aria-labelledby="lock-title">
@@ -765,9 +784,12 @@ export function LockScreen({
               Reconnect
             </button>
           </div>
+        ) : access.setupRequired ? (
+          <SetupWizard />
         ) : (
-          <AccessForm explore={explore} />
+          <AccessForm />
         )}
+        <ProjectLinks />
       </section>
     </div>
   )
@@ -867,11 +889,15 @@ function PortfolioSwitcher() {
 function Content({ m }: { m: Modal }) {
   const { scope } = useUI()
   const { submit, form, button } = useForm()
-  const { demo, open, data, go, hidden } = useUI()
+  const { demo, open, data, go, hidden, access } = useUI()
   const active = data.portfolios?.find((p) => p.id === data.portfolioId)
   switch (m.kind) {
     case 'login':
-      return <AccessForm next={m.next} modal />
+      return <AccessForm next={m.next} signup={m.signup} modal />
+    case 'proxy':
+      return <ProxySettings />
+    case 'server':
+      return <ServerPanel />
     case 'profile':
       return <ProfileSettings />
     case 'security':
@@ -962,8 +988,8 @@ function Content({ m }: { m: Modal }) {
             artwork
           </label>
           <p className="hint">
-            Your server fetches images from public artwork hosts. These hosts can see the server’s IP and
-            requested file. Blocked or unavailable images use a placeholder.
+            Artwork hosts can see the requested file and the IP address of your server or configured proxy.
+            Blocked or unavailable images use a placeholder.
           </p>
           <p>
             Automatic refresh runs while you're signed in. Shorter intervals may use more provider credits.
@@ -990,7 +1016,7 @@ function Content({ m }: { m: Modal }) {
         <div className="options">
           <Row
             title="My portfolio"
-            subtitle="Sign in or create an account"
+            subtitle={access.registration === 'closed' ? 'Sign in' : 'Sign in or create an account'}
             icon={<LockKeyhole />}
             onClick={() => open({ kind: 'login' })}
           />
@@ -1419,7 +1445,9 @@ export function Dialog({ m }: { m: Modal }) {
     return () => el.close()
   }, [])
   const title = {
-    login: 'Sign in to FolioDock',
+    login: 'FolioDock',
+    proxy: 'Proxy Settings',
+    server: 'Server Settings',
     profile: 'Profile Settings',
     security: 'Security Settings',
     users: 'Users',

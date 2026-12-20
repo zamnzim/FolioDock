@@ -4,16 +4,16 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID, randomBytes, scryptSync, createCipheriv } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { makeApp } from '../server/app.ts'
+import { seededApp } from './fixture.ts'
 import { openStore, record, type State } from '../server/store.ts'
 import { coin } from '../server/providers.ts'
 
 const setup = async () => {
   const dir = mkdtempSync(join(tmpdir(), 'fd-multi-')),
     password = randomUUID()
-  return { dir, password, app: await makeApp(dir, password) }
+  return { dir, password, app: await seededApp(dir, password) }
 }
-function client(app: Awaited<ReturnType<typeof makeApp>>) {
+function client(app: Awaited<ReturnType<typeof seededApp>>) {
   let cookie = ''
   const request = (path: string, payload?: object, portfolio?: string) =>
     app.inject({
@@ -47,14 +47,14 @@ const sample = (): State => ({
   ],
 })
 
-test('The first successful unlock retires the demo on every browser and after restart', async (t) => {
+test('The demo is off by default, before and after a restart', async (t) => {
   const { app, dir, password } = await setup()
   const a = client(app),
     b = client(app)
-  assert.equal((await a.request('state')).json().demoAvailable, true)
+  assert.equal((await a.request('state')).json().demoAvailable, false)
   assert.equal((await a.request('portfolios', { name: 'New' })).statusCode, 401)
   assert.equal((await a.request('login', { username: 'admin', password: 'invalid' })).statusCode, 401)
-  assert.equal((await a.request('state')).json().demoAvailable, true)
+  assert.equal((await a.request('state')).json().demoAvailable, false)
   const view = await a.login(password)
   assert.equal(view.accounts.length, 0)
   assert.deepEqual(view.portfolios, [{ id: view.portfolioId, name: 'My portfolio', accounts: 0 }])
@@ -62,7 +62,7 @@ test('The first successful unlock retires the demo on every browser and after re
   await a.request('logout', {})
   assert.equal((await a.request('state')).json().demoAvailable, false)
   await app.close()
-  const restarted = await makeApp(dir, password)
+  const restarted = await seededApp(dir, password)
   t.after(() => restarted.close())
   const locked = await restarted.inject('/api/state')
   assert.equal(locked.statusCode, 401)
@@ -170,7 +170,7 @@ test('A slow quote refresh cannot move between portfolios or replace newly saved
   data.accounts[0].positions = [coin('BTC', 2, 'Coinbase')]
   data.accounts[0].updated = Date.now()
   store.save(data)
-  const app = await makeApp(dir, password)
+  const app = await seededApp(dir, password)
   t.after(() => app.close())
   const a = client(app)
   const first = (await a.login(password)).portfolioId

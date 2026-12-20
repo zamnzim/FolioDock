@@ -1,4 +1,4 @@
-import { scopedSignal } from './access.ts'
+import { scopedSignal, portfolioFetch } from './access.ts'
 import { source, report, responseProblem } from './health.ts'
 import { createPrivateKey, randomBytes, sign } from 'node:crypto'
 import { type Position, type Provider } from '../shared/model.ts'
@@ -28,7 +28,7 @@ export async function firstAvailable<T>(label: string, readers: (() => Promise<T
 export async function request(url: string, options: RequestInit = {}) {
   const provider = source(url)
   try {
-    const r = await fetch(url, {
+    const r = await portfolioFetch(url, {
       ...options,
       redirect: 'error',
       signal: scopedSignal(options.signal ?? AbortSignal.timeout(12000)),

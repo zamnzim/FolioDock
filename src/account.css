@@ -1,3 +1,236 @@
+.demo-notice {
+  margin-top: 16px;
+  background: linear-gradient(115deg, #103430, #122529);
+  border: 1px solid #23574d;
+  border-radius: 13px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 13px;
+}
+.demo-notice > div {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  color: var(--mint);
+}
+.demo-notice b {
+  font-weight: 620;
+}
+.demo-notice span {
+  color: #adc4c5;
+  padding-left: 12px;
+  border-left: 1px solid #436261;
+}
+.demo-notice .bare {
+  color: #eaf9f7;
+}
+.demo-notice .primary,
+.demo-notice .bare {
+  min-height: 32px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+@media (max-width: 740px) {
+  .demo-notice {
+    padding: 8px 10px;
+    gap: 12px;
+  }
+  .demo-notice > div {
+    display: block;
+    font-size: 12px;
+  }
+  .demo-notice > div svg {
+    display: none;
+  }
+  .demo-notice span {
+    padding: 0;
+    border: 0;
+    display: block;
+    font-size: 10.5px;
+  }
+  .demo-notice .primary {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 400px) {
+  .demo-notice {
+    gap: 9px;
+    font-size: 12px;
+  }
+  .demo-notice .bare,
+  .demo-notice .primary {
+    font-size: 12px;
+  }
+}
+.server-setup h1 {
+  font-size: 23px;
+  margin: 8px 0 16px;
+}
+.server-setup > small {
+  color: var(--mint);
+  font-size: 12px;
+  font-weight: 550;
+}
+.server-setup .progress-pair {
+  display: flex;
+  gap: 5px;
+  margin: 22px 0 13px;
+}
+.progress-pair span {
+  height: 3px;
+  background: var(--edge);
+  border-radius: 3px;
+  flex: 1;
+}
+.progress-pair span:first-child,
+.progress-pair .finished {
+  background: var(--mint);
+}
+.setup-fields:not([hidden]),
+.policy,
+.policy > div,
+.invites,
+.invite-result {
+  display: grid;
+  gap: 12px;
+}
+.setup-fields label {
+  min-width: 0;
+}
+.setup-fields details {
+  padding: 0;
+  border: 0;
+}
+.setup-fields code {
+  margin: 0;
+  font-size: 11.5px;
+  font-family: ui-monospace, monospace;
+  user-select: all;
+}
+.setup-fields code span {
+  white-space: nowrap;
+}
+.setup-fields details[open] code {
+  margin-top: 8px;
+}
+.policy > div {
+  gap: 7px;
+}
+.policy h3,
+.invites h3 {
+  font-size: 14px;
+  margin: 0;
+}
+.policy button,
+.proxy-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  justify-content: flex-start;
+  background: #1b212b;
+  border-radius: 11px;
+  border: 1px solid #2c3441;
+  padding: 13px;
+}
+.policy button:hover {
+  border-color: #42645f;
+}
+.policy button[aria-pressed='true'],
+.invite-result {
+  border: 1px solid #288470;
+  background: #112e2c;
+}
+.policy button span,
+.proxy-summary > div {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.policy b,
+.invite-row b,
+.proxy-summary b,
+.invite-result b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.policy small,
+.invite-row small,
+.proxy-summary small,
+.invite-result small {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  color: #b3becd;
+  line-height: 1.45;
+}
+.policy svg,
+.proxy-summary svg {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.policy button[aria-pressed='true'] svg,
+.proxy-summary svg {
+  color: var(--mint);
+}
+.policy i {
+  background: #3b4350;
+  padding: 3px;
+  display: block;
+  width: 33px;
+  border-radius: 20px;
+}
+.policy i:before {
+  content: '';
+  background: #e5edf1;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  display: block;
+}
+.policy [aria-checked='true'] i {
+  background: var(--mint);
+}
+.policy [aria-checked='true'] i:before {
+  transform: translateX(13px);
+  background: #0a342c;
+}
+.invites {
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+}
+.invite-result {
+  padding: 14px;
+  gap: 9px;
+  border-radius: 12px;
+}
+.invite-result code {
+  color: var(--mint);
+  user-select: all;
+  word-break: break-all;
+  font-size: 13px;
+}
+.invite-result > div,
+.invite-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.proxy-panel form p,
+.proxy-panel .hint {
+  font-size: 12px;
+}
+.proxy-panel form p {
+  margin-top: -9px;
+}
 .lock-screen {
   position: relative;
   isolation: isolate;

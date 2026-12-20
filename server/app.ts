@@ -109,7 +109,7 @@ function checkWallet(input: z.infer<typeof wallet>, state: State) {
   )
 }
 
-export async function makeApp(dir: string, password?: string) {
+export async function makeApp(dir: string) {
   const app = Fastify({ logger: false, bodyLimit: 16384 })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
@@ -138,7 +138,7 @@ export async function makeApp(dir: string, password?: string) {
     reply.code(500).send({ error: 'Request failed. Please try again.' })
   })
   app.get('/api/health', async () => ({ ok: true }))
-  const { current, owner, session, select, protect, sessions } = accounts(app, dir, password)
+  const { current, owner, session, select, protect, sessions } = accounts(app, dir)
   await app.register(
     async (api) => {
       protect(api)

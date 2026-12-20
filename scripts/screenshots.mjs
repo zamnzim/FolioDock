@@ -53,7 +53,7 @@ store.save({ accounts: accounts.filter((a) => a.exchange), history: [], keys: {}
 store.create('Long term')
 store.save({ accounts: [accounts[0]], history: [], keys: {}, interval: 30 })
 store.activate(primary)
-const app = await makeApp(dir, password)
+const app = await makeApp(dir)
 const url = await app.listen({ host: '127.0.0.1', port: 0 })
 const browser = await chromium.launch()
 try {

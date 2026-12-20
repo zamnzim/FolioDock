@@ -3,7 +3,8 @@ import bs58 from 'bs58'
 import { isBitcoinKey, type BitcoinType } from '../shared/model.ts'
 import { bitcoinAccount, bitcoinAddress } from './bitcoin.ts'
 
-export class InputError extends Error {}
+import { InputError } from './input.ts'
+export { InputError } from './input.ts'
 
 function publicKey(value: string) {
   try {

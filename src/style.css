@@ -342,6 +342,64 @@ nav a[aria-current] em {
   color: var(--mint);
   background: var(--tint);
 }
+.project-links {
+  display: grid;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+  margin: 18px 15px 0;
+  gap: 3px;
+}
+.project-links a {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 12px;
+  min-height: 36px;
+  border-radius: 9px;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--muted);
+  transition:
+    color 0.18s,
+    background 0.18s;
+}
+.project-links a:hover,
+.project-links a:focus-visible {
+  color: var(--mint);
+  background: #41e1bd0d;
+}
+.project-links svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.project-links svg:last-child {
+  margin-left: auto;
+  width: 14px;
+  height: 14px;
+  opacity: 0.75;
+}
+.lock-card .project-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 20px 0 -6px;
+  gap: 4px;
+}
+.lock-card .project-links a {
+  padding: 0 10px;
+  background: #ffffff05;
+  gap: 7px;
+  font-size: 12px;
+}
+@media (max-width: 420px) {
+  .lock-card .project-links a {
+    padding: 0 7px;
+  }
+  .lock-card .project-links svg:last-child {
+    display: none;
+  }
+}
 .bottom {
   margin-top: auto;
   padding-top: 22px;
@@ -352,13 +410,33 @@ nav a[aria-current] em {
   display: block;
   width: 120%;
   margin-left: -10%;
-  height: clamp(64px, 18vh, 200px);
+  height: clamp(24px, calc(100dvh - 830px), 178px);
   animation: tide 12s ease-in-out infinite alternate;
   mask-image: linear-gradient(transparent 0%, black 30%, black 70%, transparent);
 }
 .setting {
   margin: 8px 15px 17px;
   color: var(--muted);
+}
+@media (max-height: 845px) {
+  aside .brand {
+    height: 75px;
+  }
+  aside .nav-group + .nav-group {
+    margin-top: 18px;
+  }
+  aside nav a {
+    min-height: 40px;
+  }
+  aside .bottom {
+    padding-top: 4px;
+  }
+  aside .setting {
+    margin-block: 5px;
+  }
+  aside .tide {
+    height: clamp(30px, calc(100dvh - 725px), 110px);
+  }
 }
 .workspace {
   padding: 21px 19px;
@@ -395,8 +473,7 @@ nav a[aria-current] em {
   width: 18px;
   height: 18px;
 }
-.hamburger,
-.mobile-demo {
+.hamburger {
   display: none;
 }
 main {
@@ -1814,26 +1891,6 @@ code {
   h1 {
     font-size: 25px;
   }
-  .mobile-demo {
-    display: flex;
-    justify-content: flex-start;
-    gap: 7px;
-    color: var(--muted);
-    font-size: 12px;
-    padding-bottom: 14px;
-    margin-top: -4px;
-  }
-  .mobile-demo span {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-left: auto;
-    color: var(--mint);
-  }
-  .mobile-demo svg {
-    height: 14px;
-    width: 14px;
-  }
   .legend {
     font-size: 12.5px;
   }
@@ -1971,9 +2028,6 @@ code {
   }
   .page-title {
     gap: 4px;
-  }
-  .mobile-demo {
-    font-size: 11.5px;
   }
   .balance-head {
     min-height: 0;

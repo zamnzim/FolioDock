@@ -1,3 +1,4 @@
+import { portfolioSocket } from './access.ts'
 import { marketOf, type Tick, type TickFrame } from '../shared/ticks.ts'
 import type { Account } from '../shared/model.ts'
 
@@ -87,7 +88,7 @@ function connection(venue: Venue, receive: (tick: Tick) => void) {
     lastMessage = now
     let ws: WebSocket
     try {
-      ws = new WebSocket(endpoints[venue])
+      ws = portfolioSocket(endpoints[venue])
       socket = ws
     } catch {
       failed()

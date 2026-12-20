@@ -1,4 +1,4 @@
-import { scopedSignal } from './access.ts'
+import { scopedSignal, portfolioFetch } from './access.ts'
 import { nftImage } from './artwork.ts'
 export { artwork } from './artwork.ts'
 import catalog from './xstocks.json' with { type: 'json' }
@@ -49,7 +49,7 @@ export async function tokenImage(key: string, artUrl?: string, metadata = false)
   else if (source === 'kraken' && /^[a-z0-9]{1,18}$/.test(id))
     url = 'https://assets.kraken.com/marketing/web/icons-uni-webp/s_' + id + '.webp'
   else return
-  const r = await fetch(url, { redirect: 'error', signal: scopedSignal(AbortSignal.timeout(4500)) })
+  const r = await portfolioFetch(url, { redirect: 'error', signal: scopedSignal(AbortSignal.timeout(4500)) })
   if (!r.ok || !r.body) return
   const chunks: Uint8Array[] = []
   let size = 0

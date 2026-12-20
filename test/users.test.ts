@@ -5,54 +5,16 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { TOTP, Secret } from 'otpauth'
-import { makeApp } from '../server/app.ts'
+import { seededApp, client } from './fixture.ts'
 import { openStore } from '../server/store.ts'
 import { artwork } from '../server/artwork.ts'
 import { coin } from '../server/providers.ts'
-type App = Awaited<ReturnType<typeof makeApp>>
+
 const fresh = () => mkdtempSync(join(tmpdir(), 'fd-users-'))
 async function server(t: TestContext, dir = fresh(), password = randomUUID()) {
-  const app = await makeApp(dir, password)
+  const app = await seededApp(dir, password)
   t.after(() => app.close())
   return app
-}
-function client(app: App, username: string, password: string) {
-  let cookie = ''
-  async function send(
-    path: string,
-    payload?: object,
-    portfolio?: string,
-    extra: Record<string, string> = {},
-  ) {
-    const r = await app.inject({
-      method: payload ? 'POST' : 'GET',
-      url: '/api/' + path,
-      headers: {
-        cookie,
-        'x-foliodock': '1',
-        ...(portfolio ? { 'x-foliodock-portfolio': portfolio } : {}),
-        ...extra,
-      },
-      payload,
-    })
-    if (r.cookies[0]?.value) cookie = 'fd=' + r.cookies[0].value
-    return r
-  }
-  async function ok(path: string, payload?: object, portfolio?: string) {
-    const r = await send(path, payload, portfolio)
-    assert.equal(r.statusCode, 200, path + ' returned ' + r.statusCode)
-    return r.json()
-  }
-  const login = (proof = {}) => send('login', { username, password, ...proof })
-  const verify = (proof = {}) => ok('account/verify', { username, password, ...proof })
-  return {
-    send,
-    ok,
-    login,
-    verify,
-    register: () => ok('register', { username, password }),
-    ticket: async () => (await verify()).ticket,
-  }
 }
 
 test('Migrates every legacy portfolio to the initial admin. A renamed admin keeps authority and rotates the key without an environment backdoor', async (t) => {

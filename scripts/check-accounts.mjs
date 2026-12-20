@@ -1,5 +1,5 @@
 import { chromium } from 'playwright'
-import { makeApp } from '../server/app.ts'
+import { seededApp } from '../test/fixture.ts'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 const admin = randomUUID(),
   password = randomUUID(),
   updated = randomUUID()
-const app = await makeApp(await mkdtemp(join(tmpdir(), 'fd-account-ui-')), admin)
+const app = await seededApp(await mkdtemp(join(tmpdir(), 'fd-account-ui-')), admin)
 const url = (await app.listen({ port: 0, host: '127.0.0.1' })).replace('127.0.0.1', 'localhost')
 const browser = await chromium.launch()
 try {

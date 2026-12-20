@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { makeApp } from '../server/app.ts'
+import { seededApp } from './fixture.ts'
 import {
   type Account,
   type Health,
@@ -84,7 +84,7 @@ test('Authenticated settings and key tests persist, report every saved provider 
     dir = mkdtempSync(join(tmpdir(), 'fd-keys-')),
     secret = randomUUID()
   mock(t, () => new Response(secret, { status: 403 }))
-  const app = await makeApp(dir, password)
+  const app = await seededApp(dir, password)
   let cookie = ''
   const post = (path: string, payload: object) =>
     app.inject({ method: 'POST', url: '/api/' + path, headers: { 'x-foliodock': '1', cookie }, payload })
@@ -120,7 +120,7 @@ test('Authenticated settings and key tests persist, report every saved provider 
   assert.deepEqual(data.keys, providers)
   for (const name of data.keys) assert.match(data.health[name].error, /403/)
   await app.close()
-  const next = await makeApp(dir, password)
+  const next = await seededApp(dir, password)
   const login = await next.inject({
     method: 'POST',
     url: '/api/login',

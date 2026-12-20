@@ -1,4 +1,4 @@
-import type { UserView } from '../shared/identity.ts'
+import type { UserView, PublicAccess } from '../shared/identity.ts'
 import type { Measure, WindowName } from '../shared/performance.ts'
 import { createContext, useContext } from 'react'
 import type { Account, Portfolio, Exchange, Position, Provider } from '../shared/model.ts'
@@ -11,8 +11,8 @@ export type Data = Portfolio & {
   portfolios?: PortfolioInfo[]
 }
 export type Modal =
-  | { kind: 'login'; next?: Modal }
-  | { kind: 'profile' | 'security' | 'users' }
+  | { kind: 'login'; next?: Modal; signup?: boolean }
+  | { kind: 'profile' | 'security' | 'users' | 'proxy' | 'server' }
   | { kind: 'createPortfolio' | 'managePortfolio' | 'removePortfolio' }
   | { kind: 'wallet' }
   | { kind: 'exchange'; exchange?: Exchange }
@@ -25,6 +25,7 @@ export type Modal =
   | { kind: 'add' | 'search' | 'workspace' | 'settings' | 'notices' | 'logout' }
 export type Comparison = { mode: Measure; range: WindowName }
 export type Workspace = {
+  access: PublicAccess
   comparison: Comparison
   compare: (value: Comparison) => void
   scope: string
@@ -66,7 +67,11 @@ export async function request(path: string, body?: unknown, portfolioId?: string
   if (!res.ok)
     throw Object.assign(new Error(data.error || 'Request failed.'), {
       status: res.status,
-      demoAvailable: data.demoAvailable === true,
+      access: {
+        demoAvailable: data.demoAvailable === true,
+        setupRequired: data.setupRequired === true,
+        registration: data.registration ?? 'closed',
+      } as PublicAccess,
     })
   return data
 }
