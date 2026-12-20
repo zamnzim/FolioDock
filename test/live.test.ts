@@ -59,7 +59,7 @@ test('Live quotes share public requests and recalculate holdings, cutoffs and hi
   assert.equal((await app.inject('/api/stream')).statusCode, 401)
   assert.equal((await post('prices')).statusCode, 401)
   assert.equal(calls.length, 0)
-  const login = await post('login', { password })
+  const login = await post('login', { username: 'admin', password })
   const cookie = 'fd=' + login.cookies[0].value
   assert.equal(login.json().accounts[0].positions.length, 4)
   const results = await Promise.all([post('prices', {}, cookie), post('prices', {}, cookie)])

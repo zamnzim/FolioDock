@@ -89,7 +89,7 @@ test('Authenticated settings and key tests persist, report every saved provider 
   const post = (path: string, payload: object) =>
     app.inject({ method: 'POST', url: '/api/' + path, headers: { 'x-foliodock': '1', cookie }, payload })
   assert.equal((await post('keys/check', {})).statusCode, 401)
-  cookie = 'fd=' + (await post('login', { password })).cookies[0].value
+  cookie = 'fd=' + (await post('login', { username: 'admin', password })).cookies[0].value
   assert.equal((await post('settings', { interval: 0, minimumUsd: -1 })).statusCode, 400)
   assert.equal((await post('settings', { interval: 0, minimumUsd: 0.1, includeNfts: true })).statusCode, 200)
   const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
@@ -125,7 +125,7 @@ test('Authenticated settings and key tests persist, report every saved provider 
     method: 'POST',
     url: '/api/login',
     headers: { 'x-foliodock': '1' },
-    payload: { password },
+    payload: { username: 'admin', password },
   })
   assert.equal(login.json().minimumUsd, 0.1)
   assert.equal(login.json().includeNfts, true)

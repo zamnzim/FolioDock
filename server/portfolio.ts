@@ -1,3 +1,4 @@
+import type { UserView } from '../shared/identity.ts'
 import type { HistoryCache } from './trades.ts'
 import { InputError } from './addresses.ts'
 import { livePrices } from './live.ts'
@@ -8,14 +9,20 @@ import { refresh, portfolioView, type State, type Store } from './store.ts'
 
 // One runtime per portfolio. Requests and in-flight jobs keep their original
 // target even when the owner opens another portfolio in a different tab.
-export function portfolio(store: Store, id: string, feeds: MarketCache) {
+export function portfolio(store: Store, id: string, feeds: MarketCache, profile?: () => UserView) {
   let busy = false
   let lastAttempt = Date.now()
   const live = livePrices(feeds)
   const historyCache: HistoryCache = new Map()
   const latest = () => live.read(store.read(id))
   const stream = ticker(() => latest().accounts)
-  const view = () => ({ ...portfolioView(latest()), busy, portfolioId: id, portfolios: store.list() })
+  const view = () => ({
+    ...portfolioView(latest()),
+    busy,
+    portfolioId: id,
+    portfolios: store.list(),
+    user: profile?.(),
+  })
   function edit(action: (s: State) => void) {
     if (busy) throw new InputError('A sync is in progress. Try again shortly.')
     const s = structuredClone(latest())
@@ -37,7 +44,9 @@ export function portfolio(store: Store, id: string, feeds: MarketCache) {
     }
   }
   function startSync(only?: string) {
-    void sync(only).catch(() => console.error('Refresh failed. Check disk space and volume permissions.'))
+    void sync(only).catch(() => {
+      if (!store.isClosed()) console.error('Refresh failed. Check disk space and volume permissions.')
+    })
   }
 
   async function quotes(persist = false) {
@@ -54,7 +63,9 @@ export function portfolio(store: Store, id: string, feeds: MarketCache) {
     const next = structuredClone(latest())
     void testKeys(next)
       .then(() => store.save(next, id))
-      .catch(() => console.error('Unable to save API status.'))
+      .catch(() => {
+        if (!store.isClosed()) console.error('Unable to save API status.')
+      })
       .finally(() => {
         busy = false
       })

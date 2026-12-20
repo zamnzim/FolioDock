@@ -1,3 +1,4 @@
+import { scopedSignal, cacheKey } from './access.ts'
 import type { Position } from '../shared/model.ts'
 import { publicEvm } from '../shared/evm.ts'
 import { chainId } from '../shared/locations.ts'
@@ -13,6 +14,13 @@ type Image = { bytes: Buffer; type: string }
 const cache = new Map<string, Image>()
 const pending = new Map<string, Promise<Image | undefined>>()
 let cachedBytes = 0
+export function discardArtwork(scope: string) {
+  for (const [key, image] of cache) {
+    if (!key.startsWith(scope + '/')) continue
+    cachedBytes -= image.bytes.length
+    cache.delete(key)
+  }
+}
 
 function publicUrl(raw: unknown) {
   if (typeof raw !== 'string' || raw.length > 2048) return
@@ -65,6 +73,7 @@ export function publicAddress(address: string) {
 // Resolve once, reject mixed public/private answers, and pin the socket to
 // the validated IP. TLS still checks the original name. Never follow redirects.
 async function read(url: URL, limit: number, signal: AbortSignal) {
+  signal.throwIfAborted()
   const answers = await dns.lookup(url.hostname, { all: true })
   if (!answers.length || answers.some((a) => !publicAddress(a.address))) throw Error('Blocked address')
   const target = answers.find((a) => a.family === 4) ?? answers[0]
@@ -281,6 +290,7 @@ export async function nftImage(key: string, raw?: string, metadata = false, owne
   const url = publicUrl(raw)
   const token = owned && evmToken(owned)
   if (token && owned ? nftLogo(owned) !== key : !url || artwork(url.href, metadata).logo !== key) return
+  key = cacheKey(key)
   const hit = cache.get(key)
   if (hit) return hit
   if (pending.has(key)) return pending.get(key)
@@ -289,7 +299,7 @@ export async function nftImage(key: string, raw?: string, metadata = false, owne
     while (active >= 4) await new Promise<void>((resolve) => queue.push(resolve))
     active++
     try {
-      const signal = AbortSignal.timeout(token ? 35000 : 26000)
+      const signal = scopedSignal(AbortSignal.timeout(token ? 35000 : 26000))
       const image = await Promise.race([
         (async () => {
           if (!token) return url && load(url, metadata, signal)
@@ -302,6 +312,7 @@ export async function nftImage(key: string, raw?: string, metadata = false, owne
           signal.addEventListener('abort', () => resolve(undefined), { once: true }),
         ),
       ])
+      if (signal.aborted) return
       if (image) {
         while (cachedBytes + image.bytes.length > cacheLimit || cache.size >= 80) {
           const oldest = cache.keys().next().value!

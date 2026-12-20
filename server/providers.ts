@@ -1,3 +1,4 @@
+import { scopedSignal } from './access.ts'
 import { source, report, responseProblem } from './health.ts'
 import { createPrivateKey, randomBytes, sign } from 'node:crypto'
 import { type Position, type Provider } from '../shared/model.ts'
@@ -30,7 +31,7 @@ export async function request(url: string, options: RequestInit = {}) {
     const r = await fetch(url, {
       ...options,
       redirect: 'error',
-      signal: options.signal ?? AbortSignal.timeout(12000),
+      signal: scopedSignal(options.signal ?? AbortSignal.timeout(12000)),
     })
     if (!r.ok) {
       report(

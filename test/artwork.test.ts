@@ -121,7 +121,7 @@ test('Only authenticated owners can load opt-in artwork. Both requests are pinne
     url: '/api/login',
     method: 'POST',
     headers: { 'x-foliodock': '1' },
-    payload: { password },
+    payload: { username: 'admin', password },
   })
   const headers = { 'x-foliodock': '1', cookie: 'fd=' + login.cookies[0].value }
   assert.equal(login.json().showNftArtwork, false)
@@ -225,7 +225,7 @@ test('Saved Robinhood ERC-721 and ERC-1155 items resolve opt-in metadata through
     url: '/api/login',
     method: 'POST',
     headers: { 'x-foliodock': '1' },
-    payload: { password },
+    payload: { username: 'admin', password },
   })
   const headers = { 'x-foliodock': '1', cookie: 'fd=' + login.cookies[0].value }
   assert.equal(login.json().accounts[0].positions[0].logo, undefined)

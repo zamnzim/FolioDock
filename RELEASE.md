@@ -1,17 +1,16 @@
-FolioDock 0.9.0 adds **manual average entry**, a **primary price source** per portfolio, market pricing for xStocks and liquid staking detection.
+FolioDock 0.10.0 introduces **separate encrypted user accounts**. Each user has their own portfolios, API keys, history and settings. Provider requests and automatic refresh stop after that user's last session ends.
 
-- In **Assets**, select a token or stock, choose **Add average entry** or **Override average entry**, enter the USD price per unit and save. Open **From entry** for unrealized P&L. The entry covers all matching units in this portfolio until you select **Edit manual entry → Use automatic**. Recorded sales stay unchanged.
-- In **Settings**, select **Primary price source**. Auto favors exchanges. If your preferred source has no usable quote, other feeds can provide the price.
-- Verified xStocks now use market prices, including live Kraken pairs and Jupiter token quotes. Underlying references are a labeled fallback. Market prices can differ from stock prices.
-- **Staking** recognizes 244 Solana mints, 130 EVM deployments and two NEAR staking tokens, including JitoSOL, mSOL, stETH and cbETH. These positions count once at the token’s market value. APY and earnings depend on provider coverage.
+- Sign in as **admin** with the original `FOLIODOCK_PASSWORD` or the generated password. Other users choose **Create account** on the sign-in page.
+- Open your avatar in the header to change your username, choose an emoji or synced NFT, change your password, and manage passkeys and authenticator apps. Passkeys require an HTTPS hostname or localhost. Save single-use recovery codes offline.
+- Passwords are required for decryption and cannot be reset. Only the original administrator sees **Users**, with usernames and a delete action. Renaming the administrator keeps this permission.
 
-Select **Refresh balances** after upgrading. See the [guide and screenshots](https://github.com/zamnzim/FolioDock/blob/v0.9.0/README.md#average-entry-and-trade-pl).
+See the [account guide and screenshots](https://github.com/zamnzim/FolioDock/blob/v0.10.0/README.md#accounts-and-security).
 
 ### Upgrade
 
-Back up your volume before starting the new version. Upgrades from versions before 0.5.0 move existing data into **My portfolio**. Restore that backup if you need to return to an earlier version.
+**Back up the entire data volume** and keep your original `.env` and volume mount. Restrict access to trusted users before starting. Anyone who can reach the login screen can register.
 
-Keep the original data volume and password. For an existing Compose install using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. If your image is pinned, update the tag to `0.9.0`.
+For Compose using `latest`, run `docker compose pull` and `docker compose up -d --wait` in the same directory. Existing portfolios migrate to **admin** automatically. Sign in to resume refreshes. Keep the full volume for future backups, including the user directory. Restore your pre-upgrade backup if you need to roll back.
 
 ### Install on a server
 
@@ -32,6 +31,6 @@ docker compose exec foliodock cat /data/access-code
 
 For an offline install, download the `amd64` or `arm64` archive and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with the loaded version tag and run `docker compose up -d --pull never --wait`.
 
-Open http://127.0.0.1:3000 on the host or use an SSH tunnel. On a new installation, select **Demo portfolio → My portfolio** and enter the generated password. If you set `FOLIODOCK_PASSWORD`, skip the access-code command and use your configured password instead.
+Open http://127.0.0.1:3000 on the host or use an SSH tunnel. On a new installation, sign in as **admin** with the generated password. If you set `FOLIODOCK_PASSWORD`, skip the access-code command and use your configured password instead.
 
 See the [installation and coverage guide](https://github.com/zamnzim/FolioDock#readme) for remote access, API permissions, supported providers, and backup instructions. Network and protocol coverage depends on your providers. Unsupported positions can be recorded manually.

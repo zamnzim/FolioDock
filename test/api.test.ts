@@ -19,11 +19,12 @@ test('Private workspace, address validation, manual DeFi, encryption and persist
   assert.equal((await app.inject('/api/state')).statusCode, 401)
   assert.equal((await post('sync', {})).statusCode, 401)
   assert.equal(
-    (await app.inject({ url: '/api/login', method: 'POST', payload: { password } })).statusCode,
+    (await app.inject({ url: '/api/login', method: 'POST', payload: { username: 'admin', password } }))
+      .statusCode,
     403,
   )
-  assert.equal((await post('login', { password: 'invalid' })).statusCode, 401)
-  const login = await post('login', { password })
+  assert.equal((await post('login', { username: 'admin', password: 'invalid' })).statusCode, 401)
+  const login = await post('login', { username: 'admin', password })
   assert.equal(login.statusCode, 200)
   assert.match(login.headers['set-cookie'] as string, /HttpOnly/)
   assert.match(login.headers['set-cookie'] as string, /SameSite=Strict/)

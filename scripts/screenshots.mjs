@@ -86,11 +86,11 @@ try {
     console.log(name)
   }
   await page.goto(url)
-  await page.locator('.lock-card input').waitFor()
+  await page.locator('.lock-card input').first().waitFor()
   await shot('unlock', '.lock-card')
   const login = await page.request.post(url + '/api/login', {
     headers: { 'x-foliodock': '1' },
-    data: { password },
+    data: { username: 'admin', password },
   })
   assert.equal(login.status(), 200)
   const view = await login.json()
@@ -100,6 +100,15 @@ try {
   const movers = await page.locator('.movers').boundingBox()
   await resize(1440, Math.ceil(movers.y + movers.height + 26))
   await shot('dashboard')
+  for (const [label, file] of [
+    ['Profile Settings', 'profile-settings'],
+    ['Security Settings', 'security-settings'],
+  ]) {
+    await button('Account menu for admin').click()
+    await button(label).click()
+    await shot(file, 'dialog')
+    await button('Close').click()
+  }
   await button('Trade P&L').click()
   await page.locator('.trading-chart select').selectOption('7d')
   await shot('trade-chart', '.trading-chart')

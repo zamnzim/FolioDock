@@ -6,6 +6,4 @@ const url = await app.listen({
   port: Number(process.env.PORT || 3000),
 })
 console.log('FolioDock is listening at ' + url)
-if (!process.env.FOLIODOCK_PASSWORD)
-  console.log('The generated portfolio password is stored in ' + dir + '/access-code.')
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => void app.close())

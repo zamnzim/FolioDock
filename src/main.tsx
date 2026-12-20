@@ -25,6 +25,8 @@ import {
 } from 'lucide-react'
 import '@fontsource-variable/geist'
 import './style.css'
+import './account.css'
+import { UserMenu } from './account.tsx'
 import { Dashboard, Accounts, Holdings } from './portfolio.tsx'
 import { Dialog, KeysPage, LockScreen, PortfolioAvatar } from './dialogs.tsx'
 import { type Data, type Modal, type Comparison, UI, request } from './context.ts'
@@ -85,6 +87,7 @@ function App() {
   const [live, setLive] = useState<Data | null>(null)
   const [livePrices, setLivePrices] = useState(false)
   const [demoData, setSample] = useState<Data | null>(null)
+  const [demoAvailable, setDemoAvailable] = useState(false)
   const [loading, setLoading] = useState(true)
   const selection = useRef(sessionStorage.getItem('portfolio') ?? undefined)
   const saving = useRef(false)
@@ -148,6 +151,7 @@ function App() {
     else sessionStorage.removeItem('portfolio')
     setSample(null)
     setLive(next)
+    if (next) setDemoAvailable(false)
     setOffline(false)
     if (!next) {
       setModal(null)
@@ -156,6 +160,22 @@ function App() {
       setToast('')
     }
   }, [])
+  const channel = useRef<BroadcastChannel | null>(null)
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return
+    const tabs = new BroadcastChannel('foliodock-session')
+    tabs.onmessage = ({ data }) => {
+      if (data !== 'logout') return
+      inFlight.current++
+      apply(null)
+      go('overview')
+    }
+    channel.current = tabs
+    return () => {
+      channel.current = null
+      tabs.close()
+    }
+  }, [apply, go])
   function compare(value: Comparison) {
     setComparison(value)
     // Selecting a short range asks for one fresh mark. Continuous updates stay opt-in.
@@ -179,15 +199,8 @@ function App() {
         if (version !== inFlight.current) return
         const error = e as { status: number; demoAvailable?: boolean }
         if (error.status === 401) {
-          if (error.demoAvailable) {
-            // Only a brand new server can offer sample data. Configured
-            // installations never even load the demo chunk on a locked visit.
-            const { demo } = await import('./demo.ts')
-            if (version !== inFlight.current) return
-            setOffline(false)
-            setLive(null)
-            setSample((current) => current ?? demo())
-          } else apply(null)
+          setDemoAvailable(!!error.demoAvailable)
+          apply(null)
         } else if (error.status === 409) {
           // The selected portfolio was removed in another tab. Discard any
           // open forms before returning to the remaining portfolio.
@@ -210,13 +223,25 @@ function App() {
     void load()
   }, [load])
   useEffect(() => {
+    if (!live && !demo) return
     const quotes = livePrices && !!live && !offline && !data.busy
     let pending = false
     async function poll() {
       if (document.hidden || pending) return
       pending = true
       try {
-        await load(quotes)
+        if (demo) {
+          try {
+            const d = await request('state')
+            apply(d)
+          } catch (e) {
+            const error = e as { status: number; demoAvailable?: boolean }
+            if (error.status === 401 && !error.demoAvailable) {
+              apply(null)
+              setDemoAvailable(false)
+            }
+          }
+        } else await load(quotes)
         setTick((t) => t + 1)
       } finally {
         pending = false
@@ -229,7 +254,7 @@ function App() {
       clearInterval(id)
       document.removeEventListener('visibilitychange', poll)
     }
-  }, [load, demo, offline, data.busy, livePrices, data.portfolioId])
+  }, [load, demo, offline, data.busy, livePrices, data.portfolioId, apply])
   useEffect(() => {
     const navigate = () => {
       setModal(null)
@@ -263,6 +288,7 @@ function App() {
     inFlight.current++
     try {
       const d = await request(endpoint, body, endpoint === 'login' ? undefined : selection.current)
+      if (endpoint === 'logout') channel.current?.postMessage('logout')
       apply(endpoint === 'logout' ? null : d)
       if (message) notify(message)
       return d
@@ -315,7 +341,12 @@ function App() {
   const scope = options.some((o) => o.id === networkFilter) ? networkFilter : ''
   const picker =
     options.length > 0 ? <NetworkSelect options={options} selected={scope} choose={setNetworkFilter} /> : null
+  function accept(result: Data) {
+    inFlight.current++
+    apply(result)
+  }
   const ui = {
+    accept,
     data,
     comparison,
     compare,
@@ -333,7 +364,19 @@ function App() {
   if (!live && !demoData)
     return (
       <UI.Provider value={ui}>
-        <LockScreen loading={loading} offline={offline} retry={() => void load()} />
+        <LockScreen
+          loading={loading}
+          offline={offline}
+          retry={() => void load()}
+          explore={
+            demoAvailable
+              ? async () => {
+                  const { demo } = await import('./demo.ts')
+                  setSample(demo())
+                }
+              : undefined
+          }
+        />
       </UI.Provider>
     )
   return (
@@ -401,7 +444,7 @@ function App() {
               )}
               <span className="who">
                 <b>{demo ? 'Demo portfolio' : (active?.name ?? 'My portfolio')}</b>
-                <small>{demo ? 'Unlock my portfolio' : 'Switch portfolio'}</small>
+                <small>{demo ? 'Sign in or register' : 'Switch portfolio'}</small>
               </span>
               <ChevronsUpDown size={16} />
             </button>
@@ -487,9 +530,10 @@ function App() {
                   <span>{btn}</span>
                 </button>
               )}
+              {data.user && <UserMenu user={data.user} />}
               {page === 'keys' && demo && (
                 <button className="primary" onClick={() => open({ kind: 'login' })}>
-                  Unlock
+                  Sign in
                 </button>
               )}
             </div>
@@ -499,7 +543,7 @@ function App() {
               <FlaskConical />
               Demo portfolio
               <span>
-                Unlock portfolio <LockKeyhole />
+                Sign in <LockKeyhole />
               </span>
             </button>
           )}

@@ -1,11 +1,18 @@
+import type { UserView } from '../shared/identity.ts'
 import type { Measure, WindowName } from '../shared/performance.ts'
 import { createContext, useContext } from 'react'
 import type { Account, Portfolio, Exchange, Position, Provider } from '../shared/model.ts'
 import type { Asset } from './format.ts'
 export type PortfolioInfo = { id: string; name: string; accounts: number }
-export type Data = Portfolio & { busy: boolean; portfolioId?: string; portfolios?: PortfolioInfo[] }
+export type Data = Portfolio & {
+  user?: UserView
+  busy: boolean
+  portfolioId?: string
+  portfolios?: PortfolioInfo[]
+}
 export type Modal =
   | { kind: 'login'; next?: Modal }
+  | { kind: 'profile' | 'security' | 'users' }
   | { kind: 'createPortfolio' | 'managePortfolio' | 'removePortfolio' }
   | { kind: 'wallet' }
   | { kind: 'exchange'; exchange?: Exchange }
@@ -29,6 +36,7 @@ export type Workspace = {
   toggle: () => void
   go: (path: string) => void
   open: (m: Modal | null, locked?: boolean) => void
+  accept: (data: Data) => void
   save: (path: string, body: unknown, message?: string) => Promise<Data>
   notify: (m: string) => void
 }
@@ -36,7 +44,7 @@ export const UI = createContext<Workspace>(null!)
 export const useUI = () => useContext(UI)
 export const scopedUrl = (path: string, id?: string) =>
   id ? path + '?portfolio=' + encodeURIComponent(id) : path
-export async function request(path: string, body?: unknown, portfolioId?: string) {
+export async function request(path: string, body?: unknown, portfolioId?: string, signal?: AbortSignal) {
   const headers = new Headers()
   if (portfolioId) headers.set('X-FolioDock-Portfolio', portfolioId)
   if (body !== undefined) {
@@ -48,10 +56,11 @@ export async function request(path: string, body?: unknown, portfolioId?: string
     body !== undefined
       ? {
           method: 'POST',
+          signal,
           headers,
           body: JSON.stringify(body),
         }
-      : { headers },
+      : { signal, headers },
   )
   const data = await res.json()
   if (!res.ok)

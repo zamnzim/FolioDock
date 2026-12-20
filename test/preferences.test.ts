@@ -54,7 +54,7 @@ test('Manual entries are encrypted, portfolio scoped and independent of the trad
     method: 'POST',
     url: '/api/login',
     headers: { 'x-foliodock': '1' },
-    payload: { password },
+    payload: { username: 'admin', password },
   })
   const post = (path: string, payload: object, portfolio = first) =>
     app.inject({
@@ -146,7 +146,7 @@ test('Settings reprice immediately, survive reopening and never let a stale tick
     method: 'POST',
     url: '/api/login',
     headers: { 'x-foliodock': '1' },
-    payload: { password },
+    payload: { username: 'admin', password },
   })
   const response = await app.inject({
     method: 'POST',

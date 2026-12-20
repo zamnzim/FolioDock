@@ -2,15 +2,14 @@ import { clearExchangeLinks } from './transfers.ts'
 import { windows } from '../shared/performance.ts'
 import { priceSeries } from './price-series.ts'
 import { nftLogo, nftImage } from './artwork.ts'
-import type { MarketCache } from './markets.ts'
+import { accounts, MissingPortfolio } from './accounts.ts'
 import { extraRpc } from '../shared/evm.ts'
-import { portfolio } from './portfolio.ts'
 import { tokenImage } from './tokens.ts'
-import Fastify, { type FastifyRequest } from 'fastify'
+import Fastify from 'fastify'
 import cookie from '@fastify/cookie'
 import rateLimit from '@fastify/rate-limit'
 import serve from '@fastify/static'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
@@ -27,9 +26,8 @@ import {
   type Account,
 } from '../shared/model.ts'
 import { coinbaseJWT } from './providers.ts'
-import { openStore, record, type State } from './store.ts'
+import { record, type State } from './store.ts'
 
-class MissingPortfolio extends InputError {}
 const id = z.string().uuid()
 const name = z.string().trim().min(1).max(60)
 const validatorIds = z
@@ -113,34 +111,6 @@ function checkWallet(input: z.infer<typeof wallet>, state: State) {
 
 export async function makeApp(dir: string, password?: string) {
   const app = Fastify({ logger: false, bodyLimit: 16384 })
-  const store = openStore(dir, password)
-  const sessions = new Map<string, { expiry: number; portfolioId: string }>()
-  const ttl = 12 * 3600
-  const feeds: MarketCache = new Map()
-  const runtimes = new Map(store.list().map(({ id }) => [id, portfolio(store, id, feeds)]))
-  const session = (req: FastifyRequest) => sessions.get(req.cookies.fd ?? '')
-  function current(req: FastifyRequest) {
-    const selected =
-      req.headers['x-foliodock-portfolio'] ??
-      (req.query as { portfolio?: unknown })?.portfolio ??
-      session(req)?.portfolioId
-    const target = typeof selected === 'string' && runtimes.get(selected)
-    if (!target) throw new MissingPortfolio('Portfolio unavailable. Reload to select another portfolio.')
-    return target
-  }
-  function select(req: FastifyRequest, id: string) {
-    session(req)!.portfolioId = id
-    return runtimes.get(id)!.view()
-  }
-  app.addHook('preClose', async () => {
-    for (const p of runtimes.values()) p.stream.close()
-  })
-  const timer = setInterval(() => {
-    for (const p of runtimes.values()) p.autoSync()
-    for (const [sid, s] of sessions) if (s.expiry <= Date.now()) sessions.delete(sid)
-  }, 30000)
-  timer.unref()
-  app.addHook('onClose', async () => clearInterval(timer))
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
   app.addHook('onRequest', async (req, reply) => {
@@ -168,34 +138,10 @@ export async function makeApp(dir: string, password?: string) {
     reply.code(500).send({ error: 'Request failed. Please try again.' })
   })
   app.get('/api/health', async () => ({ ok: true }))
-  app.post('/api/login', { config: { rateLimit: { max: 8, timeWindow: 60000 } } }, async (req, reply) => {
-    const { password } = z.object({ password: z.string().max(512) }).parse(req.body)
-    if (!store.verify(password)) return reply.code(401).send({ error: 'Incorrect password.' })
-    const sid = randomBytes(32).toString('hex')
-    const portfolioId = store.activate(store.active())
-    sessions.set(sid, { expiry: Date.now() + ttl * 1000, portfolioId })
-    reply.setCookie('fd', sid, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'strict',
-      secure: process.env.SECURE_COOKIE === 'true' || req.protocol === 'https',
-      maxAge: ttl,
-    })
-    return runtimes.get(portfolioId)!.view()
-  })
+  const { current, owner, session, select, protect, sessions } = accounts(app, dir, password)
   await app.register(
     async (api) => {
-      api.addHook('preHandler', async (req, reply) => {
-        if ((session(req)?.expiry ?? 0) <= Date.now())
-          return reply
-            .code(401)
-            .send({ error: 'Unlock your portfolio to continue.', demoAvailable: !store.configured() })
-      })
-      api.post('/logout', async (req, reply) => {
-        sessions.delete(req.cookies.fd!)
-        reply.clearCookie('fd', { path: '/' })
-        return { ok: true }
-      })
+      protect(api)
       api.get<{ Params: { source: string; id: string } }>('/icons/:source/:id', async (req, reply) => {
         const key = req.params.source + '/' + req.params.id
         const state = current(req).read()
@@ -220,19 +166,20 @@ export async function makeApp(dir: string, password?: string) {
       api.get('/state', async (req) => current(req).view())
       api.post('/portfolios', async (req) => {
         const input = z.object({ name }).parse(req.body)
+        const { store, runtimes, create } = owner(req)
         const id = store.create(input.name)
-        runtimes.set(id, portfolio(store, id, feeds))
+        runtimes.set(id, create(id))
         return select(req, id)
       })
       api.post('/portfolios/switch', async (req) => {
         const input = z.object({ id }).parse(req.body)
-        return select(req, store.activate(input.id))
+        return select(req, owner(req).store.activate(input.id))
       })
       api.post('/portfolios/rename', async (req) => {
         const input = z.object({ id, name }).parse(req.body)
         const target = current(req)
         if (target.id !== input.id) throw new InputError('Select this portfolio before renaming it.')
-        store.rename(target.id, input.name)
+        owner(req).store.rename(target.id, input.name)
         return target.view()
       })
       api.post('/portfolios/remove', async (req) => {
@@ -240,10 +187,12 @@ export async function makeApp(dir: string, password?: string) {
         const target = current(req)
         if (target.id !== input.id) throw new InputError('Select this portfolio before removing it.')
         if (target.isBusy()) throw new InputError('Wait for the current sync to finish.')
+        const { store, runtimes } = owner(req)
         const next = store.remove(target.id, input.name)
         runtimes.delete(target.id)
         target.stream.close()
-        for (const s of sessions.values()) if (s.portfolioId === target.id) s.portfolioId = next
+        for (const s of sessions.values())
+          if (s.owner.store === store && s.portfolioId === target.id) s.portfolioId = next
         return select(req, next)
       })
       api.get('/stream', { config: { rateLimit: { max: 30, timeWindow: 60000 } } }, async (req, reply) => {
@@ -258,19 +207,24 @@ export async function makeApp(dir: string, password?: string) {
           'X-Content-Type-Options': 'nosniff',
         })
         response.write('retry: 5000\n\n')
+        const s = session(req)!
+        function stop() {
+          s.disconnect.delete(stop)
+          unsubscribe()
+          response.end()
+        }
         const unsubscribe = stream.subscribe((frame) => {
-          if (!frame || (sessions.get(sid)?.expiry ?? 0) <= Date.now()) {
-            unsubscribe()
-            response.end()
-          } else if (!response.writableNeedDrain) response.write('data: ' + JSON.stringify(frame) + '\n\n')
+          if (!frame || (sessions.get(sid)?.expiry ?? 0) <= Date.now()) stop()
+          else if (!response.writableNeedDrain) response.write('data: ' + JSON.stringify(frame) + '\n\n')
         })
-        response.once('close', unsubscribe)
+        s.disconnect.add(stop)
+        response.once('close', stop)
       })
       api.post('/history', { config: { rateLimit: { max: 45, timeWindow: 60000 } } }, async (req) => {
         const { range, keys } = z
           .object({ range: z.enum(windows), keys: z.array(z.string().min(1).max(240)).max(36) })
           .parse(req.body)
-        return priceSeries(current(req).view().accounts, keys, range, feeds)
+        return priceSeries(current(req).view().accounts, keys, range, owner(req).feeds)
       })
       api.post('/prices', { config: { rateLimit: { max: 60, timeWindow: 60000 } } }, async (req) =>
         current(req).quotes(),

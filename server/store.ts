@@ -4,11 +4,21 @@ import {
   randomBytes,
   randomUUID,
   scryptSync,
-  createHash,
+  scrypt,
   timingSafeEqual,
 } from 'node:crypto'
+import type { Avatar, Method } from '../shared/identity.ts'
 import { InputError } from './addresses.ts'
-import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs'
+import {
+  closeSync,
+  openSync,
+  readSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  renameSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import {
   type Account,
@@ -104,7 +114,19 @@ export function portfolioView(s: State) {
   }
 }
 type SavedPortfolio = { id: string; name: string; state: State }
-type Library = { version: 2; configured: boolean; active: string; portfolios: SavedPortfolio[] }
+export type Factor = Method &
+  (
+    | { kind: 'totp'; secret: string; lastStep: number }
+    | { kind: 'passkey'; credentialId: string; publicKey: string; counter: number; rpID: string }
+  )
+export type Profile = { avatar?: Avatar; factors: Factor[]; recovery?: string[]; revision?: string }
+type Library = {
+  version: 2
+  profile?: Profile
+  configured: boolean
+  active: string
+  portfolios: SavedPortfolio[]
+}
 function blank(): State {
   return { accounts: [], keys: {}, history: [], interval: 30 }
 }
@@ -120,7 +142,36 @@ function prepare(state: State) {
   }
 }
 
-export function openStore(dir: string, password?: string) {
+const params = { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 }
+type Unlock = { key: Buffer; salt: Buffer }
+// Only the salt is needed to check an active session's password.
+function readSalt(dir: string) {
+  const file = openSync(join(dir, 'portfolio.enc'), 'r')
+  try {
+    const salt = Buffer.alloc(16)
+    if (readSync(file, salt, 0, salt.length, 0) !== salt.length) throw new Error('Incomplete account file.')
+    return salt
+  } finally {
+    closeSync(file)
+  }
+}
+// Bound memory use and keep the HTTP event loop responsive during logins.
+let deriving = 0
+export async function derive(password: string, dir?: string): Promise<Unlock> {
+  if (deriving >= 2) throw new InputError('Another sign-in is running. Please try again shortly.')
+  const salt = dir ? readSalt(dir) : randomBytes(16)
+  deriving++
+  try {
+    const key = await new Promise<Buffer>((resolve, reject) =>
+      scrypt(password, salt, 32, params, (err, value) => (err ? reject(err) : resolve(value))),
+    )
+    return { key, salt }
+  } finally {
+    deriving--
+  }
+}
+
+export function openStore(dir: string, password?: string, unlock?: Unlock) {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const file = join(dir, 'portfolio.enc'),
     codeFile = join(dir, 'access-code')
@@ -133,11 +184,11 @@ export function openStore(dir: string, password?: string) {
     pass = readFileSync(codeFile, 'utf8').trim()
   }
   if (pass.length < 12 || pass.length > 512) throw Error('FOLIODOCK_PASSWORD must be 12 to 512 characters.')
-  const digest = (s: string) => createHash('sha256').update(s).digest()
-  const expected = digest(pass)
   const stored = existsSync(file) ? readFileSync(file) : undefined
-  const salt = stored?.subarray(0, 16) ?? randomBytes(16)
-  const key = scryptSync(pass, salt, 32, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 })
+  let salt = stored ? Buffer.from(stored.subarray(0, 16)) : (unlock?.salt ?? randomBytes(16))
+  if (unlock && !salt.equals(unlock.salt)) throw new InputError('Please sign in again.')
+  let key = unlock?.key ?? scryptSync(pass, salt, 32, params)
+  let closed = false
   let library = singlePortfolio(blank(), false)
   let migrate = false
   if (stored) {
@@ -161,13 +212,24 @@ export function openStore(dir: string, password?: string) {
       throw new Error('Failed to unlock portfolio. Check the original password and volume.')
     }
   }
+  library.profile ??= { factors: [] }
   for (const item of library.portfolios) prepare(item.state)
-  function write(next: Library) {
+  function write(next: Library, replacement?: Unlock) {
+    if (closed) throw new InputError('This account is locked.')
     const iv = randomBytes(12),
-      cipher = createCipheriv('aes-256-gcm', key, iv)
+      cipher = createCipheriv('aes-256-gcm', replacement?.key ?? key, iv)
     const encrypted = Buffer.concat([cipher.update(JSON.stringify(next)), cipher.final()])
-    writeFileSync(file + '.tmp', Buffer.concat([salt, iv, cipher.getAuthTag(), encrypted]), { mode: 0o600 })
+    writeFileSync(
+      file + '.tmp',
+      Buffer.concat([replacement?.salt ?? salt, iv, cipher.getAuthTag(), encrypted]),
+      { mode: 0o600 },
+    )
     renameSync(file + '.tmp', file)
+    if (replacement) {
+      key.fill(0)
+      key = replacement.key
+      salt = replacement.salt
+    }
     library = next
   }
   if (!stored || migrate) write(library)
@@ -225,7 +287,16 @@ export function openStore(dir: string, password?: string) {
     rename,
     remove,
     save,
-    verify: (input: string) => timingSafeEqual(expected, digest(input)),
+    verify: (input: string) => !closed && timingSafeEqual(key, scryptSync(input, salt, 32, params)),
+    accepts: (unlock: Unlock) => !closed && timingSafeEqual(key, unlock.key),
+    profile: (): Profile => library.profile ?? { factors: [] },
+    updateProfile: (profile: Profile, replacement?: Unlock) => write({ ...library, profile }, replacement),
+    isClosed: () => closed,
+    close() {
+      closed = true
+      key.fill(0)
+      library = singlePortfolio(blank(), false)
+    },
   }
 }
 export type Store = ReturnType<typeof openStore>

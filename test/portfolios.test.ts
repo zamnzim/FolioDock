@@ -23,7 +23,7 @@ function client(app: Awaited<ReturnType<typeof makeApp>>) {
       payload,
     })
   async function login(password: string) {
-    const response = await request('login', { password })
+    const response = await request('login', { username: 'admin', password })
     assert.equal(response.statusCode, 200)
     cookie = 'fd=' + response.cookies[0].value
     return response.json()
@@ -53,7 +53,7 @@ test('The first successful unlock retires the demo on every browser and after re
     b = client(app)
   assert.equal((await a.request('state')).json().demoAvailable, true)
   assert.equal((await a.request('portfolios', { name: 'New' })).statusCode, 401)
-  assert.equal((await a.request('login', { password: 'invalid' })).statusCode, 401)
+  assert.equal((await a.request('login', { username: 'admin', password: 'invalid' })).statusCode, 401)
   assert.equal((await a.request('state')).json().demoAvailable, true)
   const view = await a.login(password)
   assert.equal(view.accounts.length, 0)

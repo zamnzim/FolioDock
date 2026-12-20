@@ -1,3 +1,4 @@
+import { AccessForm, ProfileSettings, SecuritySettings, Users } from './account.tsx'
 import { useState, useRef, useEffect, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowUpRight,
@@ -737,6 +738,7 @@ function Finder() {
   )
 }
 export function LockScreen({
+  explore,
   loading,
   offline,
   retry,
@@ -744,6 +746,7 @@ export function LockScreen({
   loading: boolean
   offline: boolean
   retry: () => void
+  explore?: () => void
 }) {
   return (
     <div className="lock-screen">
@@ -752,9 +755,9 @@ export function LockScreen({
           <img src="/logo.svg" width={32} height={32} alt="" />
           FolioDock
         </div>
-        <h1 id="lock-title">
-          {loading ? 'Opening FolioDock…' : offline ? 'Server unavailable' : 'Unlock portfolio'}
-        </h1>
+        {(loading || offline) && (
+          <h1 id="lock-title">{loading ? 'Opening FolioDock…' : 'Server unavailable'}</h1>
+        )}
         {loading ? null : offline ? (
           <div className="options">
             <p>Check your connection and try again.</p>
@@ -763,7 +766,7 @@ export function LockScreen({
             </button>
           </div>
         ) : (
-          <Content m={{ kind: 'login' }} />
+          <AccessForm explore={explore} />
         )}
       </section>
     </div>
@@ -855,7 +858,7 @@ function PortfolioSwitcher() {
         onClick={() => open({ kind: 'logout' })}
       >
         <LogOut size={16} />
-        Lock portfolio
+        Sign out
       </button>
     </div>
   )
@@ -868,50 +871,18 @@ function Content({ m }: { m: Modal }) {
   const active = data.portfolios?.find((p) => p.id === data.portfolioId)
   switch (m.kind) {
     case 'login':
-      return (
-        <form
-          onSubmit={form((f) =>
-            submit(
-              'login',
-              { password: f.get('password') },
-              () => {
-                if (location.hash.startsWith('#account/')) go('overview')
-                open(m.next ?? null)
-              },
-              'Portfolio unlocked',
-            ),
-          )}
-        >
-          <p>
-            {demo
-              ? 'Unlock your first private portfolio. This removes the demo from this server.'
-              : 'Enter your server password to access your portfolios.'}
-          </p>
-          <label>
-            Server password
-            <input
-              type="password"
-              autoComplete="current-password"
-              name="password"
-              placeholder="Enter password"
-              autoFocus
-              required
-            />
-          </label>
-          <details>
-            <summary>Where is my password?</summary>
-            <p>Use your configured password or get the generated one on your Docker host.</p>
-            <code>docker compose exec foliodock cat /data/access-code</code>
-            <p>For local development, see data/access-code.</p>
-          </details>
-          {button('Unlock portfolio')}
-        </form>
-      )
+      return <AccessForm next={m.next} modal />
+    case 'profile':
+      return <ProfileSettings />
+    case 'security':
+      return <SecuritySettings />
+    case 'users':
+      return <Users />
     case 'logout':
       return (
         <form onSubmit={form(() => submit('logout', {}, () => go('overview')))}>
-          <p>Lock all portfolios in this browser. Your server password will be required to reopen them.</p>
-          {button('Lock portfolio')}
+          <p>Sign out of all portfolios in this browser. Enter your username and password to return.</p>
+          {button('Sign out')}
         </form>
       )
     case 'settings':
@@ -994,10 +965,12 @@ function Content({ m }: { m: Modal }) {
             Your server fetches images from public artwork hosts. These hosts can see the server’s IP and
             requested file. Blocked or unavailable images use a placeholder.
           </p>
-          <p>Frequent balance refreshes may use more provider credits.</p>
+          <p>
+            Automatic refresh runs while you're signed in. Shorter intervals may use more provider credits.
+          </p>
           {demo ? (
             <button className="primary" type="button" onClick={() => open(m, true)}>
-              Unlock to edit
+              Sign in to edit
             </button>
           ) : (
             button('Save settings')
@@ -1017,7 +990,7 @@ function Content({ m }: { m: Modal }) {
         <div className="options">
           <Row
             title="My portfolio"
-            subtitle="Unlock your wallets and API keys"
+            subtitle="Sign in or create an account"
             icon={<LockKeyhole />}
             onClick={() => open({ kind: 'login' })}
           />
@@ -1446,8 +1419,11 @@ export function Dialog({ m }: { m: Modal }) {
     return () => el.close()
   }, [])
   const title = {
-    login: 'Unlock portfolio',
-    logout: 'Lock portfolio',
+    login: 'Sign in to FolioDock',
+    profile: 'Profile Settings',
+    security: 'Security Settings',
+    users: 'Users',
+    logout: 'Sign out',
     wallet: 'Add wallet',
     exchange: 'Connect exchange',
     key: m.kind === 'key' ? m.provider + ' API key' : '',
