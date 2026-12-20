@@ -1,4 +1,11 @@
-import { day, priceKey, verifiedCoin, type Position, type Snapshot } from '../shared/model.ts'
+import {
+  isStockReference,
+  day,
+  priceKey,
+  verifiedCoin,
+  type Position,
+  type Snapshot,
+} from '../shared/model.ts'
 import { cachedFeed, type MarketCache } from './market-cache.ts'
 import { contractKey } from './markets.ts'
 import { ids, request } from './providers.ts'
@@ -10,7 +17,8 @@ const minute = 60000,
   hour = 60 * minute
 // Never price an unknown contract from the spelling of its ticker.
 export function trustedTicker(p: Position) {
-  if (p.assetClass === 'stock') return
+  if (p.assetClass === 'stock')
+    return p.xStockMint && !isStockReference(p) && /^[A-Z0-9.]{1,20}x$/.test(p.symbol) ? p.symbol : undefined
   if (p.market && /^(Kraken|Coinbase):[A-Z0-9]{1,18}$/.test(p.market)) return p.market.split(':')[1]
   if (/^[A-Z0-9]{1,18}$/.test(p.symbol) && Object.hasOwn(ids, p.symbol) && verifiedCoin(p) === ids[p.symbol])
     return p.symbol
@@ -26,7 +34,7 @@ export async function entryPrice(
   const key = priceKey(p)
   const saved = history.findLast((h) => h.at <= at && at - h.at <= 5 * minute && valid(h.prices[key]))
   if (saved) return { price: saved.prices[key], quotedAt: saved.at, source: 'Saved price' }
-  if (p.assetClass === 'stock') {
+  if (isStockReference(p)) {
     const now = Date.now()
     const width = now - at <= 4 * day ? day : now - at <= 30 * day ? 30 * day : 730 * day
     const bars = await stockSeries(p, cache, width, now).catch(() => [])
@@ -51,9 +59,9 @@ export async function entryPrice(
           start: new Date(start - 2 * minute).toISOString(),
           end: new Date(start + minute).toISOString(),
         })
-        const rows = await get(
-          'https://api.exchange.coinbase.com/products/' + ticker + '-USD/candles?' + params,
-        )
+        const rows = p.xStockMint
+          ? []
+          : await get('https://api.exchange.coinbase.com/products/' + ticker + '-USD/candles?' + params)
         if (Array.isArray(rows)) {
           const bar = rows
             .filter(
@@ -72,6 +80,7 @@ export async function entryPrice(
           const r = await get(
             'https://api.kraken.com/0/public/OHLC?pair=' +
               pair +
+              (p.xStockMint ? '&asset_class=tokenized_asset' : '') +
               '&interval=' +
               interval +
               '&since=' +

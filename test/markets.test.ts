@@ -39,8 +39,8 @@ test('Solana matches exact mints, scales Helius xStocks once and scopes each pro
     if (u.pathname === '/price/v3')
       return {
         [apple]: {
-          usdPrice: 4000,
-          priceChange24h: 1700,
+          usdPrice: 242,
+          priceChange24h: 1.7,
           stockData: { id: 'xstocks', price: 240 },
           scaledUiConfig: {
             multiplier: 1,
@@ -71,9 +71,9 @@ test('Solana matches exact mints, scales Helius xStocks once and scopes each pro
   const [, stock, venice, spoof] = ps
   assert.deepEqual(
     [stock.symbol, stock.quantity, stock.price, stock.priceSource],
-    ['AAPLx', 2.5, 240, 'Jupiter stock reference'],
+    ['AAPLx', 2.5, 242, 'Jupiter'],
   )
-  assert.equal(stock.change, undefined)
+  assert.equal(stock.change, 1.7)
   assert.equal(stock.rawQuantity, undefined)
   assert.deepEqual([venice.symbol, venice.name, venice.price], ['VVV', 'Venice Token', 100])
   assert.equal(venice.priceSource, 'Coinbase')
@@ -94,7 +94,7 @@ test('Solana matches exact mints, scales Helius xStocks once and scopes each pro
     }
   }
 })
-test('Kraken spot covers Midnight and Earn while Kraken xStocks use Jupiter references without forwarding account keys', async (t) => {
+test('Kraken spot covers Midnight and Earn while xStocks use tokenized pairs without forwarding account keys', async (t) => {
   const calls = mock(t, (u) => {
     if (u.pathname.endsWith('/Balance')) return { result: { MIDNIGHT: '10', 'AAPLx.T': 2, 'ETH.S': '0.1' } }
     if (u.pathname.endsWith('/Earn/Allocations')) return { result: { items: [] } }
@@ -102,7 +102,7 @@ test('Kraken spot covers Midnight and Earn while Kraken xStocks use Jupiter refe
     if (u.pathname.endsWith('Ticker'))
       return {
         result: u.searchParams.has('asset_class')
-          ? { AAPLxUSD: { c: ['999'] } }
+          ? { AAPLxUSD: { c: ['211'] }, AAPLSPVUSD: { c: ['999'] } }
           : { NIGHTUSD: { c: ['0.05'] }, XETHZUSD: { c: ['3000'] } },
       }
     if (u.pathname.endsWith('/products'))
@@ -113,16 +113,18 @@ test('Kraken spot covers Midnight and Earn while Kraken xStocks use Jupiter refe
   await prices(ps, {})
   assert.deepEqual(
     [ps[0].symbol, ps[0].name, ps[0].coinId, ps[0].price, ps[0].change],
-    ['NIGHT', 'Midnight', 'midnight-3', 0.05, 3],
+    ['NIGHT', 'Midnight', 'midnight-3', 0.05, undefined],
   )
   assert.equal(
     calls.some((c) => c.url.hostname === 'api.coingecko.com'),
     false,
   )
   assert.equal(positionKind(ps[2]), 'staking')
-  assert.equal(sum(ps), 720.5)
-  assert.equal(ps[1].priceSource, 'Jupiter stock reference')
-  assert.ok(!calls.some((c) => c.url.searchParams.has('asset_class')))
+  assert.equal(sum(ps), 722.5)
+  assert.equal(ps[1].priceSource, 'Kraken')
+  assert.equal(ps[1].market, 'Kraken:AAPLx')
+  assert.ok(calls.some((c) => c.url.searchParams.get('asset_class') === 'tokenized_asset'))
+  assert.ok(!calls.some((c) => c.url.host === 'api.jup.ag'))
   for (const header of ['API-Key', 'API-Sign']) {
     assert.deepEqual(
       calls.filter((c) => c.headers.has(header)).map((c) => c.url.href),
@@ -133,7 +135,7 @@ test('Kraken spot covers Midnight and Earn while Kraken xStocks use Jupiter refe
 test('Helius uses the issuer multiplier when Jupiter supplies only the stock reference. Public RPC shares stay unchanged', async (t) => {
   mock(t, (u) =>
     u.hostname === 'api.jup.ag'
-      ? { [apple]: { stockData: { price: 204 }, usdPrice: 5000 } }
+      ? { [apple]: { stockData: { price: 204 } } }
       : u.pathname.endsWith('multiplier')
         ? { currentMultiplier: 1.5 }
         : new Response(null, { status: 429 }),

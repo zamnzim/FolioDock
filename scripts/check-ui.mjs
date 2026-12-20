@@ -1,4 +1,5 @@
 import { chromium } from 'playwright'
+import { classify } from '../server/extra.ts'
 import { portfolioView } from '../server/store.ts'
 import { networks } from '../shared/model.ts'
 import { makeApp } from '../server/app.ts'
@@ -321,6 +322,7 @@ try {
   }
   await page.locator('.big-number').filter({ hasText: '$810.20' }).waitFor()
   await click('Settings')
+  await page.getByLabel('Primary price source').selectOption('Kraken')
   await field('Minimum asset value (USD)', '.10')
   assert.equal(await page.getByLabel('Show NFT artwork').isChecked(), false)
   await page.getByLabel('Show NFT artwork').check()
@@ -333,11 +335,35 @@ try {
   await nav('Assets')
   await page.locator('.asset-tabs').waitFor()
   assert.equal(await text('DUST').count(), 0)
+  const sol = page.locator('tbody tr').filter({ hasText: 'SOL' }).first()
+  await sol.click()
+  await click('Add average entry')
+  await field('Average entry (USD per unit)', '125')
+  await click('Save entry')
+  await page
+    .locator('dialog .basis-card')
+    .getByText(/Manual entry/)
+    .first()
+    .waitFor()
+  assert.match(await page.locator('dialog .basis-grid').innerText(), /36.00%/)
+  await click('Close')
+  await nav('Overview')
+  await click('Trade P&L')
+  await page.locator('.trading-chart .big-number').filter({ hasText: '$90.00' }).waitFor()
+  await nav('Assets')
+  await page.reload()
+  await sol.click()
+  await page.locator('dialog .basis-grid').getByText('$125.00').waitFor()
+  await click('Edit manual entry')
+  await click('Use automatic')
+  await page.getByText('Average entry unavailable').waitFor()
+  await click('Close')
   await page.getByRole('button', { name: /^Stocks/ }).click()
   await text('Apple').waitFor()
   await page.getByRole('button', { name: /^NFTs/ }).click()
   await text('Gallery #12').waitFor()
   await click('Settings')
+  assert.equal(await page.getByLabel('Primary price source').inputValue(), 'Kraken')
   assert.equal(await page.getByLabel('Minimum asset value (USD)').inputValue(), '0.1')
   await field('Minimum asset value (USD)', '0')
   assert.equal(await page.getByLabel('Show NFT artwork').isChecked(), true)
@@ -551,6 +577,37 @@ try {
     .getByText(/24h comparison.*Yahoo Finance/)
     .waitFor()
   assert.doesNotMatch(await page.locator('dialog').innerText(), /[+-]\$|24h P&L/)
+  await click('Close')
+  const liquid = {
+    id: 'lst',
+    quantity: 2,
+    price: 125,
+    symbol: 'JitoSOL',
+    chain: 'Solana',
+    name: 'Jito Staked SOL',
+    contract: 'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn',
+  }
+  classify(liquid)
+  state.accounts[0].positions = [liquid]
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(url + '/#staking')
+  await page.reload()
+  await page.locator('.stake').filter({ hasText: 'Liquid staking' }).click()
+  await page.locator('dialog').getByText('Jito Staked SOL').first().waitFor()
+  await click('Add average entry')
+  await field('Average entry (USD per unit)', '100')
+  assert.ok(
+    await page.evaluate(
+      () =>
+        document.body.scrollWidth <= innerWidth &&
+        document.querySelector('dialog').scrollWidth <= document.querySelector('dialog').clientWidth,
+    ),
+  )
+  await click('Cancel')
+  await click('Close')
+  assert.equal(await page.locator('.big-number').textContent(), '$250.00')
+  await page.goto(url + '/#overview')
+  assert.equal(await page.locator('.big-number').textContent(), '$250.00')
   assert.deepEqual(errors, [])
   console.log('Browser checks passed on desktop and mobile.')
 } finally {

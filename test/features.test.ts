@@ -658,6 +658,7 @@ test('Only recognized xStock deployments classify as stocks', () => {
   for (const p of rows) classify(p)
   assert.deepEqual(
     assets([account('ethereum', rows)], []).map((a) => a.assetClass),
-    ['stock', 'token', 'stock'],
+    ['stock', 'token'],
   )
+  assert.equal(assets([account('ethereum', rows)], [])[0].quantity, 2)
 })

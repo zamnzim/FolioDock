@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import {
   positionKind,
+  priceSources,
+  holdingKey,
   isKrakenEarn,
   krakenEarnProduct,
   type Provider,
@@ -40,7 +42,8 @@ import { locationOf } from '../shared/locations.ts'
 import { filterAccounts } from './networks.ts'
 import { ago, assets, money, quantity, stakingRate } from './format.ts'
 import { AccountIcon } from './portfolio.tsx'
-import { AssetPerformance } from './performance.tsx'
+import { AssetPerformance, EntryEditor } from './performance.tsx'
+import { entrySummary } from '../shared/performance.ts'
 import { Quote } from './charts.tsx'
 
 function KeyIcon({ id }: { id: Provider }) {
@@ -922,6 +925,7 @@ function Content({ m }: { m: Modal }) {
                 includeNfts: f.has('includeNfts'),
                 showNftArtwork: f.has('showNftArtwork'),
                 minimumUsd: Number(f.get('minimumUsd')),
+                primaryPriceSource: f.get('primaryPriceSource'),
               },
               undefined,
               'Settings saved',
@@ -938,6 +942,26 @@ function Content({ m }: { m: Modal }) {
               ))}
             </select>
           </label>
+          <label>
+            Primary price source
+            <select name="primaryPriceSource" defaultValue={data.primaryPriceSource ?? 'Auto'}>
+              {priceSources.map((source) => (
+                <option key={source} value={source}>
+                  {source === 'Auto'
+                    ? 'Auto · Exchanges first'
+                    : source === 'Jupiter'
+                      ? 'Jupiter · Solana'
+                      : source === 'CryptoCompare'
+                        ? 'CryptoCompare · API key'
+                        : source}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="hint">
+            Applies to tokens and xStocks in this portfolio. Other sources fill in when the preferred market
+            has no quote.
+          </p>
           <label>
             Minimum asset value (USD)
             <input
@@ -1284,6 +1308,7 @@ function Content({ m }: { m: Modal }) {
       const earn = isKrakenEarn(p)
       const pool = p.poolName ?? (earn ? krakenEarnProduct(p.id) : undefined)
       const rate = stakingRate(p)
+      const entry = p.liquidStaking && entrySummary([p])
       return (
         <div className="options">
           <div className="identity">
@@ -1308,6 +1333,27 @@ function Content({ m }: { m: Modal }) {
                   <b>{pool ?? 'Name unavailable'}</b>
                   {p.validator && <code>{p.validator}</code>}
                 </div>
+              )}
+              {p.liquidStaking && (
+                <>
+                  <small>
+                    Valued at the liquid staking token’s market price. Rewards may be reflected in the token
+                    price or balance.
+                  </small>
+                  {entry && !hidden && (
+                    <div className="stake-detail">
+                      <div>
+                        <small>{entry.manual ? 'Manual entry' : 'Average entry'}</small>
+                        <b>{money(entry.average)}</b>
+                      </div>
+                      <div>
+                        <small>Unrealized P&L</small>
+                        <b>{entry.percent == null ? '—' : entry.percent.toFixed(2) + '%'}</b>
+                      </div>
+                    </div>
+                  )}
+                  <EntryEditor key={holdingKey(p)} id={holdingKey(p)} positions={[p]} />
+                </>
               )}
               <div className="stake-detail">
                 <div>

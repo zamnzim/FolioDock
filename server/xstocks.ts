@@ -1,4 +1,4 @@
-import { isStockReference, type Position } from '../shared/model.ts'
+import { type Position } from '../shared/model.ts'
 import { stocks, stockSymbols } from './tokens.ts'
 import evmStocks from './xstocks-evm.json' with { type: 'json' }
 
@@ -23,14 +23,4 @@ export function stockSymbol(p: Pick<Position, 'chain' | 'contract' | 'symbol'>) 
 export function stockMint(p: Pick<Position, 'chain' | 'contract' | 'symbol'>) {
   const symbol = stockSymbol(p)
   return symbol && mintBySymbol.get(symbol)
-}
-
-// Older versions and indexers may have populated both fields from swaps.
-export function clearSwapQuote(p: Position) {
-  delete p.market
-  if (isStockReference(p)) return
-  p.price = null
-  delete p.priceSource
-  delete p.change
-  delete p.stockBaseline
 }

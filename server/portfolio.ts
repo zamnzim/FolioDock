@@ -40,8 +40,12 @@ export function portfolio(store: Store, id: string, feeds: MarketCache) {
     void sync(only).catch(() => console.error('Refresh failed. Check disk space and volume permissions.'))
   }
 
-  async function quotes() {
-    if (!busy) await live.refresh(store.read(id))
+  async function quotes(persist = false) {
+    if (!busy) {
+      const base = store.read(id)
+      await live.refresh(base, persist)
+      if (persist && !busy && base === store.read(id)) store.save(live.read(base), id)
+    }
     return view()
   }
   function checkKeys() {

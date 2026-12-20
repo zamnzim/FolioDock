@@ -2950,6 +2950,28 @@ dialog:has(.asset-plot) {
   border: 1px solid #293747;
   padding: 15px 16px;
 }
+.entry-action {
+  color: #96dace;
+  font-weight: 540;
+  font-size: 13px;
+  padding: 9px 12px;
+}
+.entry-editor {
+  background: #151e29;
+  border: 1px solid #2c4353;
+  border-radius: 13px;
+  padding: 15px;
+  gap: 12px;
+}
+.entry-editor > div {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.entry-editor [role='alert'] {
+  color: #ff95a4;
+}
 .basis-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3046,6 +3068,10 @@ dialog:has(.asset-plot) {
   }
   .summary:has(.open-trades) {
     gap: 5px;
+  }
+  .trading-chart > .row-between {
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .trading-chart > .chart {
     margin-top: 24px;

@@ -1,14 +1,19 @@
+import { classifyLiquid } from './liquid.ts'
 import { network, networks, publicEvm, type Account, type Position } from '../shared/model.ts'
 import { type Key, type Keys, request, coin, num, rpc, firstAvailable, ProviderError } from './providers.ts'
 import { checked, report } from './health.ts'
 import { nftPositions } from './nfts.ts'
 import { stockLogo, stockSymbols } from './tokens.ts'
-import { chainId, stockSymbol } from './xstocks.ts'
+import { chainId, stockSymbol, stockMint } from './xstocks.ts'
 import emoney from './monerium.json' with { type: 'json' }
 
 export { chainId }
 export function classify(p: Position) {
-  if (p.manual || p.protocol || p.assetClass) return
+  classifyLiquid(p)
+  if (p.manual || p.protocol || p.assetClass === 'nft') return
+  const mint = stockMint(p)
+  if (mint) p.xStockMint = mint
+  if (p.assetClass) return
   const symbol = stockSymbol(p) ?? (p.chain === 'Kraken' && p.id.endsWith('.T') ? p.symbol : undefined)
   if (symbol) {
     p.assetClass = 'stock'

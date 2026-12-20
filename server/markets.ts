@@ -3,12 +3,18 @@ import { cachedFeed, type MarketCache } from './market-cache.ts'
 import { robinhoodStocks } from './robinhood.ts'
 import { stockChanges } from './stock-history.ts'
 export type { MarketCache } from './market-cache.ts'
-import { stripAddress, stockPriceSource, type Position, type Snapshot } from '../shared/model.ts'
+import {
+  stripAddress,
+  verifiedCoin,
+  stockPriceSource,
+  type PriceSource,
+  type Position,
+  type Snapshot,
+} from '../shared/model.ts'
 import { coin, request, type Keys } from './providers.ts'
 import { poolValue } from './pools.ts'
 import { contracts, mints, stocks } from './tokens.ts'
-import { stockMint, clearSwapQuote } from './xstocks.ts'
-import { report } from './health.ts'
+import { stockMint } from './xstocks.ts'
 
 const positive = (v: unknown) =>
   (typeof v === 'number' || typeof v === 'string') && Number.isFinite(Number(v)) && Number(v) > 0
@@ -18,7 +24,8 @@ function apply(p: Position, provider: string, price: unknown, change?: unknown) 
     p.price = Number(price)
     p.priceSource = provider
   }
-  if (p.change == null && typeof change === 'number' && Number.isFinite(change)) p.change = change
+  if (p.priceSource === provider && p.change == null && typeof change === 'number' && Number.isFinite(change))
+    p.change = change
 }
 async function get(url: string, headers: Record<string, string> = {}) {
   const read = (h: Record<string, string>) => request(url, { headers: h, signal: AbortSignal.timeout(4500) })
@@ -70,6 +77,7 @@ const networkNames: Record<string, string> = {
   'gnosis chain': 'xdai',
 }
 export function contractKey(p: Position) {
+  if (p.xStockMint) return 'solana:' + p.xStockMint
   if (!p.contract) return
   const network = networkNames[p.chain.toLowerCase()]
   if (!network) return
@@ -78,8 +86,7 @@ export function contractKey(p: Position) {
   if (/^0x[0-9a-f]{40}$/i.test(p.contract)) return network + ':' + p.contract.toLowerCase()
 }
 
-// A Jupiter stock reference is per displayed share. Scale raw Helius
-// balances once, never the reference price or already scaled RPC balances.
+// Market prices are per displayed share. Convert raw Token-2022 balances once.
 function scaleStock(ps: Position[], multiplier: unknown) {
   if (!positive(multiplier)) return
   for (const p of ps) {
@@ -87,6 +94,7 @@ function scaleStock(ps: Position[], multiplier: unknown) {
     const quantity = p.rawQuantity * Number(multiplier)
     if (!Number.isFinite(quantity)) continue
     p.quantity = quantity
+    p.stockMultiplier = Number(multiplier)
     delete p.rawQuantity
   }
 }
@@ -110,12 +118,11 @@ async function shareMultipliers(holdings: StockPositions) {
 }
 
 // All positions in an issue share one lookup, including Kraken and EVM.
-// Never use usdPrice, usdPricePrescaled or priceChange24h for an xStock.
 type JupiterStock = {
   stockData?: { id?: string; price?: unknown }
   scaledUiConfig?: { multiplier?: unknown; newMultiplier?: unknown; newMultiplierEffectiveAt?: string }
 }
-function stockReference(positions: Position[], item?: JupiterStock) {
+function stockMetadata(positions: Position[], item?: JupiterStock) {
   const scale = item?.scaledUiConfig
   if (scale)
     scaleStock(
@@ -123,28 +130,34 @@ function stockReference(positions: Position[], item?: JupiterStock) {
       Date.parse(scale.newMultiplierEffectiveAt ?? '') <= Date.now() ? scale.newMultiplier : scale.multiplier,
     )
   const data = item?.stockData
-  if (!data || !positive(data.price) || (data.id != null && data.id !== 'xstocks')) {
-    report('Jupiter', 'Underlying price unavailable for one or more xStocks.')
-    return
-  }
-  for (const p of positions) {
-    p.price = Number(data.price)
-    p.priceSource = stockPriceSource
-    delete p.change
-    delete p.stockBaseline
-  }
+  if (data && positive(data.price) && (data.id == null || data.id === 'xstocks')) return Number(data.price)
 }
 
 // Preserve the case of Solana mints. A ticker alone must never identify an
 // arbitrary on-chain token, including one with the same symbol as an xStock.
-async function jupiter(ps: Position[], holdings: StockPositions, keys: Keys, quotesOnly = false) {
+async function jupiter(
+  ps: Position[],
+  holdings: StockPositions,
+  references: Map<string, number>,
+  keys: Keys,
+  quotesOnly = false,
+) {
+  const wrappedSol = 'So11111111111111111111111111111111111111112'
+  const native = ps.filter((p) => !p.contract && p.coinId === 'solana' && p.price == null)
   const sol = ps.filter(
     (p) =>
       p.chain === 'Solana' &&
       contractKey(p) &&
       (p.price == null || p.rawQuantity != null || (!p.coinId && !exchangeSource(p))),
   )
-  const mints = [...holdings.keys(), ...unique(sol.map((p) => p.contract!)).slice(0, 300)]
+  const raw = [...holdings]
+    .filter(([, rows]) => rows.some((p) => p.rawQuantity != null))
+    .map(([mint]) => mint)
+  const mints = unique([
+    ...raw,
+    ...(native.length ? [wrappedSol] : []),
+    ...sol.map((p) => p.contract!),
+  ]).slice(0, 300)
   const headers: Record<string, string> = keys.Jupiter ? { 'x-api-key': keys.Jupiter.key } : {}
   // Limit the load from wallets containing large volumes of unsolicited tokens.
   const batches = groups(mints, 50)
@@ -160,16 +173,25 @@ async function jupiter(ps: Position[], holdings: StockPositions, keys: Keys, quo
     if (!q) break
     for (const mint of batch) {
       const positions = holdings.get(mint)
-      if (positions) stockReference(positions, q[mint])
+      if (positions) {
+        const fallback = stockMetadata(positions, q[mint])
+        if (fallback) references.set(mint, fallback)
+      }
+    }
+    if (batch.includes(wrappedSol)) {
+      const item = q[wrappedSol]
+      for (const p of native) apply(p, 'Jupiter', item?.usdPrice, item?.priceChange24h)
     }
     for (const p of sol) {
       if (!batch.includes(p.contract!)) continue
       const item = q?.[p.contract!]
+      // Ignore quotes backed by less than one dollar of reported liquidity.
+      if (item?.liquidity != null && Number(item.liquidity) < 1) continue
       apply(p, 'Jupiter', item?.usdPrice, item?.priceChange24h)
     }
     if (quotesOnly) continue
     const missing = batch.filter(
-      (mint) => !holdings.has(mint) && sol.some((p) => p.contract === mint && !p.coinId),
+      (mint) => !holdings.has(mint) && sol.some((p) => p.contract === mint && !p.coinId && !p.liquidStaking),
     )
     if (!missing.length) continue
     const rows = await read('tokens/v2/search?query=' + missing.join(','))
@@ -182,7 +204,8 @@ async function jupiter(ps: Position[], holdings: StockPositions, keys: Keys, quo
       if (t.name) p.name = String(t.name).slice(0, 100)
       const icon = /^https:\/\/static\.datapi\.jup\.ag\/token-icons\/([a-f0-9]{64}\.webp)$/.exec(t.icon)
       if (icon) p.logo = 'jupiter/' + icon[1]
-      apply(p, 'Jupiter', t.usdPrice, t.stats24h?.priceChange)
+      if (t.liquidity == null || Number(t.liquidity) >= 1)
+        apply(p, 'Jupiter', t.usdPrice, t.stats24h?.priceChange)
     }
   }
 }
@@ -225,11 +248,22 @@ async function deployments(cache: MarketCache) {
 const exchangeSource = (p: Position) => p.priceSource === 'Coinbase' || p.priceSource === 'Kraken'
 // Do not use an unrelated ticker for a renamed or thinly listed native coin.
 const idOnly = (p: Position) => ['story-2', 'ether-1', 'thunder-token', 'velas'].includes(p.coinId ?? '')
-async function exchangePrices(ps: Position[], cache: MarketCache) {
+async function exchangePrices(ps: Position[], cache: MarketCache, preferred: PriceSource) {
+  const equities = ps.filter((p) => p.xStockMint)
+  if (equities.length) {
+    // Kraken's rebasing x/USD pairs are distinct from its raw SPV markets.
+    const tickers = await feed('https://api.kraken.com/0/public/Ticker?asset_class=tokenized_asset', cache)
+    for (const p of equities) {
+      const ticker = tickers?.result?.[p.symbol + 'USD']
+      if (!positive(ticker?.c?.[0]) || Number(ticker.t?.[1]) === 0) continue
+      apply(p, 'Kraken', ticker.c[0])
+      p.market = 'Kraken:' + p.symbol
+    }
+  }
   const symbols = new Map<Position, string>()
   const unresolved: Position[] = []
   for (const p of ps) {
-    if ((p.symbol === 'USD' && !p.contract) || idOnly(p)) continue
+    if (p.assetClass === 'stock' || (p.symbol === 'USD' && !p.contract) || idOnly(p)) continue
     if (p.contract) {
       const known = knownDeployments.get(contractKey(p) ?? '')
       if (known) symbols.set(p, known)
@@ -292,7 +326,10 @@ async function exchangePrices(ps: Position[], cache: MarketCache) {
       market?.[symbol + 'USD'] ?? market?.[legacy[symbol]] ?? market?.[symbol === 'BTC' ? 'XBTUSD' : '']
     const last = ticker?.c?.[0]
     const cb = usd.get(symbol)
-    if (positive(last) && (p.chain === 'Kraken' || !cb)) {
+    if (
+      positive(last) &&
+      (!cb || preferred === 'Kraken' || (preferred !== 'Coinbase' && p.chain === 'Kraken'))
+    ) {
       p.price = Number(last)
       p.priceSource = 'Kraken'
       p.market = 'Kraken:' + symbol
@@ -301,7 +338,8 @@ async function exchangePrices(ps: Position[], cache: MarketCache) {
       p.priceSource = 'Coinbase'
       p.market = 'Coinbase:' + symbol
     } else missing.set(p, symbol)
-    if (cb?.change != null) p.change = cb.change
+    if (p.priceSource === 'Coinbase') p.change = cb?.change
+    if (p.priceSource === 'Kraken') delete p.change
   }
   if (missing.size) {
     const data = await feed('https://api.coinbase.com/v2/exchange-rates?currency=USD', cache)
@@ -341,6 +379,42 @@ async function nativeFallbacks(ps: Position[], cache: MarketCache) {
       apply(p, 'CoinPaprika', data.quotes?.USD?.price, data.quotes?.USD?.percent_change_24h)
   }
 }
+// Keep contract lookups scoped to a supported network. Cap batches so a
+// wallet full of unsolicited tokens can't exhaust a price provider's quota.
+const platforms: Record<string, [string, string]> = {
+  solana: ['solana', 'solana'],
+  ethereum: ['ethereum', 'ethereum'],
+  base: ['base', 'base'],
+  arbitrum: ['arbitrum-one', 'arbitrum'],
+  optimism: ['optimistic-ethereum', 'optimism'],
+  polygon: ['polygon-pos', 'polygon'],
+  avax: ['avalanche', 'avalanche'],
+  bsc: ['binance-smart-chain', 'bsc'],
+  era: ['zksync', 'zksync'],
+  linea: ['linea', 'linea'],
+  scroll: ['scroll', 'scroll'],
+  celo: ['celo', 'celo'],
+  fantom: ['fantom', 'fantom'],
+  xdai: ['xdai', 'gnosischain'],
+}
+function tokenBatches(ps: Position[], provider: 0 | 1, limit: number) {
+  const byChain = new Map<string, Map<string, Position[]>>()
+  for (const p of ps) {
+    if (p.price != null) continue
+    const parts = contractKey(p)?.split(':')
+    if (!parts) continue
+    const [key, address] = parts
+    const chain = platforms[key]?.[provider]
+    if (!chain) continue
+    if (!byChain.has(chain)) byChain.set(chain, new Map())
+    const rows = byChain.get(chain)!
+    if (!rows.has(address)) rows.set(address, [])
+    rows.get(address)!.push(p)
+  }
+  return [...byChain]
+    .flatMap(([chain, rows]) => groups([...rows.keys()], 30).map((batch) => ({ chain, rows, batch })))
+    .slice(0, limit)
+}
 async function gecko(ps: Position[], keys: Keys) {
   const headers: Record<string, string> = keys.CoinGecko ? { 'x-cg-demo-api-key': keys.CoinGecko.key } : {}
   const ids = unique(ps.filter((p) => p.coinId && p.price == null).map((p) => p.coinId!))
@@ -365,18 +439,21 @@ async function gecko(ps: Position[], keys: Keys) {
         apply(p, 'CoinGecko', item?.usd, item?.usd_24h_change)
       }
   }
-  const solana = ps.filter((p) => p.price == null && p.chain === 'Solana' && contractKey(p))
-  for (const batch of groups(unique(solana.map((p) => p.contract!)), 30).slice(0, 4)) {
+  for (const { chain, rows, batch } of tokenBatches(ps, 0, 4)) {
     const data = await get(
       root +
-        'token_price/solana?vs_currencies=usd&include_24hr_change=true&contract_addresses=' +
+        'token_price/' +
+        chain +
+        '?vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true&contract_addresses=' +
         batch.join(','),
       headers,
     )
     if (!data) break
-    for (const p of solana) {
-      const item = data[p.contract!]
-      apply(p, 'CoinGecko', item?.usd, item?.usd_24h_change)
+    for (const address of batch) {
+      const item = data[address]
+      if (item?.last_updated_at != null && Math.abs(Date.now() / 1000 - Number(item.last_updated_at)) > 86400)
+        continue
+      for (const p of rows.get(address)!) apply(p, 'CoinGecko', item?.usd, item?.usd_24h_change)
     }
   }
 }
@@ -421,20 +498,22 @@ async function llama(ps: Position[], key?: string) {
   }
 }
 async function dex(ps: Position[]) {
-  const sol = ps.filter((p) => p.price == null && p.chain === 'Solana' && contractKey(p))
-  for (const batch of groups(unique(sol.map((p) => p.contract!)), 30).slice(0, 6)) {
-    const pairs = await get('https://api.dexscreener.com/tokens/v1/solana/' + batch.join(','))
+  for (const { chain, rows, batch } of tokenBatches(ps, 1, 6)) {
+    const pairs = await get('https://api.dexscreener.com/tokens/v1/' + chain + '/' + batch.join(','))
     if (!Array.isArray(pairs)) break
     const sorted = pairs
-      .filter((r) => r?.chainId === 'solana' && Number(r.liquidity?.usd) >= 10000 && positive(r.priceUsd))
+      .filter((r) => r?.chainId === chain && Number(r.liquidity?.usd) >= 10000 && positive(r.priceUsd))
       .sort((a, b) => b.liquidity.usd - a.liquidity.usd)
-    for (const p of sol) {
-      const pair = sorted.find((r) => r.baseToken?.address === p.contract)
-      if (!pair) continue
-      apply(p, 'DEX Screener', pair.priceUsd, pair.priceChange?.h24)
-      if (p.symbol === stripAddress(p.contract!)) {
-        p.symbol = String(pair.baseToken.symbol || p.symbol).slice(0, 32)
-        p.name = String(pair.baseToken.name || p.symbol).slice(0, 100)
+    for (const pair of sorted) {
+      const address = pair.baseToken?.address
+      if (typeof address !== 'string') continue
+      for (const p of rows.get(chain === 'solana' ? address : address.toLowerCase()) ?? []) {
+        if (p.price != null) continue
+        apply(p, 'DEX Screener', pair.priceUsd, pair.priceChange?.h24)
+        if (p.symbol === stripAddress(p.contract!)) {
+          p.symbol = String(pair.baseToken.symbol || p.symbol).slice(0, 32)
+          p.name = String(pair.baseToken.name || p.symbol).slice(0, 100)
+        }
       }
     }
   }
@@ -446,6 +525,7 @@ export async function prices(
   cache: MarketCache = new Map(),
   primaryOnly = false,
   history: Snapshot[] = [],
+  preferred: PriceSource = 'Auto',
 ) {
   const conversions = new Map<string, Position>()
   for (const p of positions)
@@ -475,14 +555,32 @@ export async function prices(
           quote: { ...t, id: t.contract!, chain: p.chain, name: t.symbol } satisfies Position,
         })),
     )
-  // Split out xStocks before considering any market or provider quotes.
+  // Quote one canonical token per verified issue, across wallets, exchanges and pools.
   const holdings: StockPositions = new Map()
   const market: Position[] = []
+  const issues = new Map<string, Position>()
   function route(p: Position) {
     const mint = stockMint(p)
     if (!mint) return false
-    clearSwapQuote(p)
-    if (!holdings.has(mint)) holdings.set(mint, [])
+    const [symbol, name] = stocks.get(mint)!
+    p.xStockMint = mint
+    p.assetClass = 'stock'
+    p.symbol = symbol
+    delete p.coinId
+    if (!holdings.has(mint)) {
+      holdings.set(mint, [])
+      issues.set(mint, {
+        id: mint,
+        symbol,
+        name,
+        quantity: 1,
+        chain: 'Solana',
+        assetClass: 'stock',
+        contract: mint,
+        xStockMint: mint,
+        price: null,
+      })
+    }
     holdings.get(mint)!.push(p)
     return true
   }
@@ -493,17 +591,76 @@ export async function prices(
     if (!route(quote)) targets.push(quote)
     else if (!parent.aggregate) parent.price = null
   }
-  await exchangePrices(targets, cache)
-  await jupiter(primaryOnly ? market.filter((p) => p.price == null) : market, holdings, keys, primaryOnly)
+  targets.push(...issues.values())
+  const references = new Map<string, number>()
+  const pro = keys['DefiLlama Pro']
+  const cc = keys.CryptoCompare
+  // Try the selected feed first even when the balance API supplied a quote.
+  // Failed lookups keep their original fallback and never inherit a live market.
+  let remaining = targets
+  if (preferred !== 'Auto' && preferred !== 'Coinbase' && preferred !== 'Kraken') {
+    const first: Position[] = targets.map((p) => ({
+      ...p,
+      coinId: verifiedCoin(p),
+      price: null,
+      priceSource: undefined,
+      change: undefined,
+      market: undefined,
+    }))
+    switch (preferred) {
+      case 'CoinGecko':
+        await gecko(first, keys)
+        break
+      case 'Jupiter':
+        await jupiter(first, holdings, references, keys, primaryOnly)
+        break
+      case 'DEX Screener':
+        await dex(first)
+        break
+      case 'CryptoCompare':
+        if (cc) await cryptoCompare(first, cc.key)
+        break
+      case 'DefiLlama':
+        if (pro) await llama(first, pro.key)
+        await llama(first)
+    }
+    remaining = targets.filter((p, i) => {
+      if (first[i].price == null) return true
+      const { coinId, ...quote } = first[i]
+      Object.assign(p, quote)
+      return false
+    })
+  }
+  await exchangePrices(remaining, cache, preferred)
+  if (preferred !== 'Jupiter')
+    await jupiter(
+      primaryOnly ? remaining.filter((p) => p.price == null) : remaining,
+      holdings,
+      references,
+      keys,
+      primaryOnly,
+    )
   if (!primaryOnly) {
     await shareMultipliers(holdings)
-    const pro = keys['DefiLlama Pro']
-    if (pro) await llama(targets, pro.key)
-    if (keys.CryptoCompare) await cryptoCompare(market, keys.CryptoCompare.key)
-    await gecko(market, keys)
-    await llama(targets)
-    await dex(market)
-    await nativeFallbacks(market, cache)
+    if (pro && preferred !== 'DefiLlama') await llama(remaining, pro.key)
+    if (cc && preferred !== 'CryptoCompare') await cryptoCompare(remaining, cc.key)
+    if (preferred !== 'CoinGecko') await gecko(remaining, keys)
+    if (preferred !== 'DefiLlama') await llama(remaining)
+    if (preferred !== 'DEX Screener') await dex(remaining)
+    await nativeFallbacks(remaining, cache)
+  }
+  for (const [mint, group] of holdings) {
+    const q = issues.get(mint)!
+    // Use an underlying reference only if no market supplied a token quote.
+    if (!primaryOnly && q.price == null) apply(q, stockPriceSource, references.get(mint))
+    for (const p of group) {
+      p.price = q.price
+      p.priceSource = q.priceSource
+      p.change = q.change
+      p.market = q.market
+      delete p.stockBaseline
+    }
+    market.push(...group)
   }
   for (const { token, quote } of components) token.price = quote.price
   for (const p of positions) {

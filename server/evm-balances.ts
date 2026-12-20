@@ -1,5 +1,6 @@
 import { publicEvm, type Network, type Position } from '../shared/model.ts'
 import { firstAvailable, post, ProviderError } from './providers.ts'
+import { liquidContracts } from './liquid.ts'
 import { contracts } from './tokens.ts'
 
 type Call = { to: string; data: string }
@@ -59,6 +60,19 @@ export async function rpcTokens(n: Network, address: string, previous: Position[
       price: null,
       tokenDecimals,
     })
+  for (const [contract, [symbol, name, coinId]] of liquidContracts(chain) ?? []) {
+    if (!list.has(contract))
+      list.set(contract, {
+        id: n.id + '-erc20-' + contract,
+        contract,
+        chain: n.name,
+        name,
+        symbol,
+        coinId,
+        quantity: 0,
+        price: null,
+      })
+  }
   for (const p of previous)
     if (p.contract && /^0x[a-f0-9]{40}$/i.test(p.contract)) {
       const id = p.contract.toLowerCase()

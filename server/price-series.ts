@@ -1,4 +1,4 @@
-import { type Position, type Account, verifiedCoin, positionKind } from '../shared/model.ts'
+import { type Position, type Account, verifiedCoin, positionKind, isStockReference } from '../shared/model.ts'
 import {
   duration,
   type WindowName,
@@ -35,6 +35,7 @@ async function candles(symbol: string, range: WindowName, kraken: boolean, now: 
     const r = await get(
       'https://api.kraken.com/0/public/OHLC?pair=' +
         pair +
+        (symbol.endsWith('x') ? '&asset_class=tokenized_asset' : '') +
         '&interval=' +
         minutes +
         '&since=' +
@@ -70,15 +71,16 @@ async function marketHistory(
   range: WindowName,
   now: number,
 ): Promise<Sample[]> {
-  if (p.assetClass === 'stock') return stockSeries(p, cache, duration[range], now)
-  if (!p.market || !/^(Coinbase|Kraken):[A-Z0-9]{1,20}$/.test(p.market)) return []
+  if (isStockReference(p)) return stockSeries(p, cache, duration[range], now)
+  if (!p.market || !/^(?:(?:Coinbase|Kraken):[A-Z0-9]{1,20}|Kraken:[A-Z0-9.]{1,20}x)$/.test(p.market))
+    return []
   const [venue, symbol] = p.market.split(':')
   const result = await cachedFeed(
     cache,
     'chart/' + range + '/' + p.market,
     async () => {
       let partial: Sample[] = []
-      for (const source of [venue === 'Kraken', venue !== 'Kraken']) {
+      for (const source of p.xStockMint ? [true] : [venue === 'Kraken', venue !== 'Kraken']) {
         const rows = await candles(symbol, range, source, now).catch(() => [])
         if (rows.length && rows[0][0] <= now - duration[range] + 60000) return rows
         if (rows.length > partial.length) partial = rows
@@ -105,7 +107,12 @@ export async function priceSeries(
   const allowed = new Map<string, Position>()
   for (const p of ps) {
     const key = seriesKey(p)
-    if (!wanted.has(key) || p.manual || p.assetClass === 'nft' || (positionKind(p) !== 'asset' && !p.basis))
+    if (
+      !wanted.has(key) ||
+      p.manual ||
+      p.assetClass === 'nft' ||
+      (positionKind(p) !== 'asset' && !p.basis && !p.liquidStaking)
+    )
       continue
     allowed.set(key, p)
   }
@@ -117,7 +124,7 @@ export async function priceSeries(
       items.slice(i, i + 4).map(async ([key, p]) => {
         const bars = await marketHistory(p, cache, range, now).catch(() => [])
         out[key] = bars
-        if (p.assetClass === 'stock' || (bars.length && bars[0][0] <= now - duration[range] + 60000)) return
+        if (isStockReference(p) || (bars.length && bars[0][0] <= now - duration[range] + 60000)) return
         const id = verifiedCoin(p)
         const name = id && /^[a-z0-9._-]{1,120}$/.test(id) ? 'coingecko:' + id : contractKey(p)
         if (name) missing.set(key, name)

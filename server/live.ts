@@ -1,5 +1,4 @@
-import { priceKey, day, isStockReference, stockPriceSource, type Position } from '../shared/model.ts'
-import { stockMint, clearSwapQuote } from './xstocks.ts'
+import { priceKey, day, isStockReference, type Position } from '../shared/model.ts'
 import { monitor } from './health.ts'
 import { prices, type MarketCache } from './markets.ts'
 import { record, type State } from './store.ts'
@@ -11,7 +10,7 @@ export function livePrices(feeds: MarketCache) {
   let pending: Promise<void> | undefined
   let lastFallback = 0
   const read = (base: State) => (current?.base === base ? current.view : base)
-  async function update(base: State) {
+  async function update(base: State, full: boolean) {
     const previous = read(base)
     const view: State = {
       ...previous,
@@ -44,8 +43,10 @@ export function livePrices(feeds: MarketCache) {
       change: undefined,
     }))
     const lastSync = Math.max(0, ...base.accounts.map((a) => a.updated ?? 0))
-    const primaryOnly = Date.now() - Math.max(lastFallback, lastSync) < 120_000
-    await monitor(view, () => prices(quotes, view.keys, feeds, primaryOnly, view.history))
+    const primaryOnly = !full && Date.now() - Math.max(lastFallback, lastSync) < 120_000
+    await monitor(view, () =>
+      prices(quotes, view.keys, feeds, primaryOnly, view.history, view.primaryPriceSource),
+    )
     if (!primaryOnly) lastFallback = Date.now()
     const now = Date.now()
     const yesterday = view.history.find((p) => p.at >= now - day && p.at < now - day + 3600000)
@@ -53,15 +54,19 @@ export function livePrices(feeds: MarketCache) {
     for (const [i, quote] of quotes.entries()) {
       const item = targets[i]
       if (quote.price == null || !Number.isFinite(quote.price)) {
-        if (item.logo?.startsWith('robinhood/') && isStockReference(item))
+        if (
+          (!primaryOnly && item.xStockMint && item.priceSource) ||
+          (isStockReference(item) && !item.xStockMint)
+        )
           item.priceSource = 'Previous ' + item.priceSource!.replace(/^Previous /, '')
-        if (stockMint(item) && item.assetClass !== 'nft') {
-          clearSwapQuote(item)
-          if (isStockReference(item)) item.priceSource = 'Previous ' + stockPriceSource
-        }
         continue
       }
       const before = yesterday?.prices[priceKey(quote)]
+      if (quote.xStockMint) {
+        item.xStockMint = quote.xStockMint
+        item.stockBaseline = quote.stockBaseline
+        if (isStockReference(item) !== isStockReference(quote)) delete item.change
+      }
       if (isStockReference(quote)) {
         item.assetClass = quote.assetClass
         item.name = quote.name
@@ -87,10 +92,13 @@ export function livePrices(feeds: MarketCache) {
   }
   return {
     read,
-    async refresh(base: State) {
-      if (pending) return pending
-      if (current?.base === base && Date.now() - current.checked < 12_000) return
-      pending = update(base).finally(() => {
+    async refresh(base: State, full = false) {
+      if (pending) {
+        if (!full) return pending
+        await pending
+      }
+      if (!full && current?.base === base && Date.now() - current.checked < 12_000) return
+      pending = update(base, full).finally(() => {
         pending = undefined
       })
       return pending

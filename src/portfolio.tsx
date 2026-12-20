@@ -133,7 +133,7 @@ export function Holdings({ accounts, short = false }: { accounts: Account[]; sho
   const { series, loading } = useSeries(
     matches
       .flatMap((a) => comparisonPositions(a, comparison))
-      .filter((p) => mode === 'price' || p.basis)
+      .filter((p) => mode === 'price' || p.basis || p.entryOverride != null)
       .filter((p) => range !== '24h' || (mode === 'pnl' && p.change == null)),
     range,
     !split || tab !== 'nft',

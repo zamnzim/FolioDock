@@ -1,5 +1,6 @@
 import {
   day,
+  isStockReference,
   positionKind,
   priceKey,
   verifiedCoin,
@@ -80,7 +81,11 @@ async function exchangeOpen(market: string, cache: MarketCache, cutoff: number) 
       const pair = (symbol === 'BTC' ? 'XBT' : symbol === 'DOGE' ? 'XDG' : symbol) + 'USD'
       const since = Math.floor(cutoff / 300000) * 300 - 300
       const data = await get(
-        'https://api.kraken.com/0/public/OHLC?pair=' + pair + '&interval=5&since=' + since,
+        'https://api.kraken.com/0/public/OHLC?pair=' +
+          pair +
+          (symbol.endsWith('x') ? '&asset_class=tokenized_asset' : '') +
+          '&interval=5&since=' +
+          since,
       )
       const bars = Object.values(data?.result ?? {}).find(Array.isArray)
       if (!bars) return null
@@ -106,9 +111,9 @@ export async function tokenChanges(
   const tokens = ps.filter(
     (p) =>
       !p.manual &&
-      (!p.assetClass || p.assetClass === 'token') &&
+      (!p.assetClass || p.assetClass === 'token' || (!!p.xStockMint && !isStockReference(p))) &&
       !p.protocol &&
-      positionKind(p) === 'asset' &&
+      (positionKind(p) === 'asset' || !!p.liquidStaking) &&
       p.price != null &&
       valid(p.price) &&
       p.quantity !== 0,
@@ -144,7 +149,12 @@ export async function tokenChanges(
   for (const [p, id] of lookup) compare(p, past.get(id) ?? 0)
   const markets = new Set(
     tokens
-      .filter((p) => !hasChange(p) && p.market && /^(Coinbase|Kraken):[A-Z0-9]{1,20}$/.test(p.market))
+      .filter(
+        (p) =>
+          !hasChange(p) &&
+          p.market &&
+          /^(?:(?:Coinbase|Kraken):[A-Z0-9]{1,20}|Kraken:[A-Z0-9.]{1,20}x)$/.test(p.market),
+      )
       .map((p) => p.market!),
   )
   const queue = [...markets].slice(0, 12)

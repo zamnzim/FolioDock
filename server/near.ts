@@ -1,3 +1,4 @@
+import { classifyLiquid, nearTokens } from './liquid.ts'
 import { type Position } from '../shared/model.ts'
 import { coin, firstAvailable, num, ProviderError, request, rpc, type Keys } from './providers.ts'
 
@@ -44,6 +45,8 @@ function call(pool: string, method: string, args: object) {
       })
       if (!Array.isArray(r.result)) throw new ProviderError('Invalid contract response.')
       const result = JSON.parse(Buffer.from(r.result).toString())
+      if (method === 'ft_balance_of' && (typeof result !== 'string' || !/^\d+$/.test(result)))
+        throw new ProviderError('Invalid liquid staking balance.')
       if (
         method === 'get_account' &&
         (!/^\d+$/.test(result.staked_balance) || !/^\d+$/.test(result.unstaked_balance))
@@ -147,20 +150,50 @@ async function nearPools(address: string, keys: Keys, previous: Position[], warn
   if (failures) warnings.push('Some NEAR pools could not be read. Saved amounts may be stale.')
   return rows
 }
+// Both NEP-141 contracts use 24 decimals. Read the owner's shares separately
+// from native NEAR and delegated balances and only value the shares once.
+async function liquidStakes(address: string, previous: Position[]) {
+  const contracts = [...nearTokens.keys()]
+  const reads = await Promise.allSettled(
+    contracts.map((contract) => call(contract, 'ft_balance_of', { account_id: address })),
+  )
+  const positions: Position[] = []
+  for (const [i, result] of reads.entries()) {
+    const contract = contracts[i]
+    if (result.status === 'rejected') {
+      const saved = previous.find((p) => p.liquidStaking && p.contract === contract)
+      if (saved) positions.push(saved)
+      continue
+    }
+    const quantity = near(result.value)
+    if (!quantity) continue
+    const [symbol, pool] = nearTokens.get(contract)!
+    const p = { ...coin(symbol, quantity, 'NEAR', pool), id: 'near-' + contract, contract, tokenDecimals: 24 }
+    classifyLiquid(p)
+    positions.push(p)
+  }
+  return { positions, incomplete: reads.some((r) => r.status === 'rejected') }
+}
+
 export async function nearWallet(address: string, keys: Keys, previous: Position[], warnings: string[]) {
   const old = previous.filter((p) => !p.manual)
-  const [balance, stakes] = await Promise.allSettled([
+  const [balance, stakes, liquid] = await Promise.allSettled([
     nearLiquid(address, keys),
     nearPools(address, keys, old, warnings),
+    liquidStakes(address, old),
   ])
-  if (balance.status === 'rejected' && stakes.status === 'rejected')
+  const shares = liquid.status === 'fulfilled' ? liquid.value.positions : old.filter((p) => p.liquidStaking)
+  if (balance.status === 'rejected' && stakes.status === 'rejected' && !shares.length)
     throw new ProviderError('NEAR balances and staking unavailable.')
   if (balance.status === 'rejected') warnings.push('Liquid NEAR unavailable. Saved amounts may be stale.')
   if (stakes.status === 'rejected') warnings.push('NEAR staking unavailable. Saved amounts may be stale.')
+  if (liquid.status === 'rejected' || liquid.value.incomplete)
+    warnings.push('Some NEAR liquid staking tokens could not be checked. Saved amounts may be stale.')
   return [
     ...(balance.status === 'fulfilled'
       ? [coin('NEAR', balance.value, 'NEAR', 'NEAR')]
-      : old.filter((p) => !p.protocol)),
+      : old.filter((p) => !p.protocol && !p.liquidStaking)),
     ...(stakes.status === 'fulfilled' ? stakes.value : old.filter((p) => p.protocol === 'NEAR')),
+    ...shares,
   ]
 }

@@ -15,16 +15,18 @@ export type TickFrame = { ticks: Tick[]; connected: string[]; retrying: string[]
 // The backend assigns a market only after matching a real USD product,
 // including the deployment for on-chain tokens. Never match by display name.
 export function marketOf(p: Position) {
-  if (
-    p.manual ||
-    p.pool ||
-    p.aggregate ||
-    p.rawQuantity != null ||
-    p.assetClass === 'stock' ||
-    p.assetClass === 'nft' ||
-    !p.market
-  )
+  if (p.manual || p.pool || p.aggregate || p.rawQuantity != null || p.assetClass === 'nft' || !p.market)
     return
+  if (p.assetClass === 'stock') {
+    if (
+      p.xStockMint &&
+      p.priceSource === 'Kraken' &&
+      p.market === 'Kraken:' + p.symbol &&
+      /^[A-Z0-9.]{1,20}x$/.test(p.symbol)
+    )
+      return p.market
+    return
+  }
   if (/^(Coinbase|Kraken):[A-Z0-9]{1,20}$/.test(p.market) && p.market.startsWith(p.priceSource + ':'))
     return p.market
 }

@@ -17,7 +17,7 @@ A self-hosted, read-only dashboard for multiple crypto and DeFi portfolios. Trac
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.8.0`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.9.0`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds your portfolio, API keys, history and generated password. |
 | Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. You can explore the demo without API keys. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.8.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.8.0) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.8.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.8.0-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.9.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.9.0) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.9.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.9.0-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.8.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.9.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.8.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.9.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.8.0
+  ghcr.io/zamnzim/foliodock:0.9.0
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -209,6 +209,14 @@ A positive minimum also hides unpriced tokens and stocks. An NFT with no market 
 
 ### Average entry and trade P&L
 
+**Set an average yourself** by opening **Assets → Tokens** or **Stocks** and selecting a holding. Choose **Add average entry** or **Override average entry**, enter the USD cost per unit and select **Save entry**. The view switches to **From entry**. For example, an entry of $80 and a market price of $100 give a 25% unrealized gain.
+
+[![A custom USD entry for ETH held in two wallets and two exchanges](docs/screenshots/manual-entry.png)](docs/screenshots/manual-entry.png)
+
+The override applies to every matching unit in this portfolio, including new deposits. It survives refreshes, restarts and balance changes until you choose **Edit manual entry → Use automatic**. Prices, portfolio value, imported trades and realized gains stay unchanged. Without matched trades, **P&L** can estimate the period’s return using today's quantity and an opening quote. A manual entry alone cannot establish a purchase date.
+
+**Import entries automatically**
+
 1. In **API keys**, use a [Coinbase View key](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-fills) or a Kraken Spot key. On Kraken, keep **Query Funds** for balances and add [**Query closed orders & trades**](https://docs.kraken.com/api-reference/account-data/get-trades-history) and [**Query ledger entries**](https://docs.kraken.com/api-reference/account-data/get-ledgers-info). Keep trading, transfers and withdrawals disabled.
 2. Connect the exchange under **Exchanges** if needed, then select **Refresh balances**. FolioDock checks Kraken’s ledger for [instant purchases and sales](https://support.kraken.com/in/articles/how-to-use-our-api-for-taxes). If Coinbase Advanced fills leave a balance unexplained, it also checks [retail transactions](https://docs.cdp.coinbase.com/coinbase-app/track-apis/transactions) for that asset.
 3. Add any [receiving wallets](#wallet-transfers-and-receipt-prices) to the same portfolio. In **Assets**, choose **5m**, **1h**, **24h**, **7d**, **30d**, **90d** or **1y**. Select an asset to see its average entry and covered quantity. Expand **Trade breakdown** for remaining cost, unrealized gains and realized gains across imported sales.
@@ -221,7 +229,7 @@ A positive minimum also hides unpriced tokens and stocks. An NFT with no market 
 
 Each exchange has its own moving average. For example, buying two units for $100 each and another for $130 gives an average of $110 before fees. Selling one for $150 realizes $40 and leaves two units at $110 each. Selling the last unit resets the cost for the next purchase. When several exchanges match, the combined average weights each by the quantity still held.
 
-On **Overview** or an account page, select **Trade P&L** above the balance chart when matched positions are available. The chart uses the quantities held at each point, including positions sold during the period. The gain equals ending value plus net sale proceeds and external outflows minus opening value, purchase costs and external inflows. **Balance** shows the full portfolio value, including deposits and withdrawals.
+On **Overview** or an account page, select **Trade P&L** above the balance chart. Choose **From entry** for the combined unrealized gain on covered holdings. The period view uses the quantities held at each point for matched trades, including positions sold during the period. The gain equals ending value plus net sale proceeds and external outflows minus opening value, purchase costs and external inflows. **Balance** shows the full portfolio value, including deposits and withdrawals.
 
 | Trade P&L over time | Average entry and sales |
 | :---: | :---: |
@@ -230,7 +238,7 @@ On **Overview** or an account page, select **Trade P&L** above the balance chart
 **Coverage and estimates**
 
 - Exchange purchase prices require spot transactions that reconcile with the balance after withdrawals. USD is the reporting currency. USDC and USDT trades use an estimated $1 conversion. Some Coinbase retail trades use the reported USD equivalent. Crypto swaps without a supported dollar quote and margin positions are outside this calculation.
-- An asterisk marks partial coverage, such as a wallet with incomplete records alongside a matched exchange position. Only covered units contribute to the return. A dash can mean missing permissions, transfers, rewards, an incomplete trade record or a missing price. Kraken Earn can share an average with spot balances. Sales on that combined balance count once in the exchange chart.
+- An asterisk marks a period estimate or partial coverage, such as a wallet with incomplete records alongside a matched exchange position. Only covered units contribute to the return. A dash can mean missing permissions, transfers, rewards, an incomplete trade record or a missing price. Kraken Earn can share an average with spot balances. Sales on that combined balance count once in the exchange chart.
 - Public [Kraken](https://docs.kraken.com/api-reference/market-data/get-ohlc-data) and [Coinbase](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles) price history, saved prices and available token or stock references provide comparisons. Market coverage varies by interval. Live quotes update the value of current holdings. Refresh balances to import new trades.
 - Imports are bounded per refresh at 24 pages each for Kraken trades and ledger entries, 8 withdrawal status pages, 30 pages for Coinbase fills, and up to 12 pages per retail account for 24 Coinbase assets. The first Kraken import can take several minutes on large accounts. FolioDock [paces history requests](https://docs.kraken.com/exchange/guides/rest/ratelimits) and can reuse older pages in memory for up to six hours if the newest page is unchanged. If an import fails, check **API keys → API status** and the exchange warnings. Balances remain available. Treat returns as portfolio estimates and keep exchange statements for tax reporting.
 
@@ -244,12 +252,15 @@ On **Overview** or an account page, select **Trade P&L** above the balance chart
 - **Matching rules.** The asset, amount and available transaction identifiers must agree. When transaction IDs are missing, FolioDock can match a unique destination and amount within a day. If an explorer has no records, withdrawals to a unique verified destination can qualify when they explain the whole balance. The detail shows whether the match used the transaction or destination. A matching ticker alone is insufficient.
 - **Average entry.** A withdrawal carries the moving average at the time of departure. If you buy two ETH for $2,000 each and move one ETH to a wallet when ETH trades at $3,000, both units retain a $2,000 average entry before fees. The transfer realizes no sale. The wallet’s **From entry** return includes gains since purchase. Its **P&L** measures the period in that wallet. The combined return counts the original investment once when both linked sides are included.
 - **Receipt estimate.** If no purchase matches, FolioDock looks up a market price at each confirmed deposit time. It tries a recent saved price, [Coinbase minute candles](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles), available [Kraken candles](https://docs.kraken.com/api-reference/market-data/get-ohlc-data) and [DefiLlama](https://api-docs.defillama.com/) historical quotes within an hour. Supported stock tokens use an available underlying reference bar, which may be from the previous trading day. The receipt and quote times appear in local time. An estimate can differ from what you originally paid.
-- **Coverage.** Wallet history includes supported EVM native and ERC-20 assets via Etherscan, Blockscout or [Routescan](https://docs.routescan.io/getting-started/migrate-from-etherscan), Solana and SPL assets, Bitcoin addresses and derived extended-key addresses, and supported native balances on XRP Ledger, Cardano, NEAR, Cosmos and Blockbook networks. Availability varies by network, provider, account activity and token. **Manual tracking only**, NFTs, separate staking positions and DeFi positions skip wallet history.
+- **Coverage.** Wallet history includes supported EVM native and ERC-20 assets via Etherscan, Blockscout or [Routescan](https://docs.routescan.io/getting-started/migrate-from-etherscan), Solana and SPL assets, Bitcoin addresses and derived extended-key addresses, and supported native balances on XRP Ledger, Cardano, NEAR, Cosmos and Blockbook networks. Availability varies by network, provider, account activity and token. **Manual tracking only**, NFTs, direct validator stakes and DeFi positions skip wallet history.
 - **Missing entry.** Review the reason in the asset detail and **API keys → API status**. A busy wallet, provider limits, staking rewards, missing prices or a partial history can prevent reconciliation. Automatic scans have a time and page limit. Repeated refreshes can reuse confirmed history for unchanged balances for up to six hours. When a quote is missing, a matched purchase can still show **From entry** even if the period return is unavailable.
 
 ### Staking and liquidity pools
 
 - Open **Staking** to see your positions by wallet or exchange, the amount earned in tokens and available rates. Select a position to see the validator, reward source and how the rate was calculated. For unsupported validators, open the account and choose **+ Position → Staking**.
+- Recognized **liquid staking** tokens such as JitoSOL, mSOL, JupSOL, stETH, wstETH, rETH, cbETH, stNEAR and LiNEAR appear once under **Staking**. Open the position for the pool and average entry. Its own market value counts toward the total. Earnings and APY stay blank when unavailable. Check for overlapping manual entries after upgrading.
+- NEAR wallets use [read-only token balances](https://docs.near.org/primitives/ft/standard) for [Meta Pool](https://docs.metapool.app/) and [LiNEAR](https://docs.linearprotocol.org/). These are separate from NEAR delegated to a validator.
+- The [deployment list](server/liquid-tokens.json) uses mint and pool identifiers from [Sanctum](https://github.com/igneous-labs/sanctum-lst-list), plus token IDs and platform addresses from [CoinGecko](https://docs.coingecko.com/reference/coins-list). Wallet tokens require a matching deployment on the right chain. Unlisted tokens can remain in Assets. Coinbase and Kraken support selected exchange codes.
 - Solana stakes use the delegation's vote account to look up the validator through [Stakewiz](https://api.stakewiz.com/validators) and [Marinade](https://validators-api.marinade.finance/validators). If the name is unavailable, FolioDock shows a previously resolved name or the validator ID. Pool names also appear for NEAR, Cardano, Cosmos chains and supported indexed positions when available.
 - For Ethereum validators, add the withdrawal address as an **Ethereum** or **All EVM networks** wallet. Enter the comma-separated validator indices when adding or editing the wallet. FolioDock checks withdrawal credentials before counting an indexed balance. Only track a withdrawal address whose stake belongs to you.
 - Open **DeFi positions** and select a liquidity pool to see **Deposits** and **Rewards**. FolioDock uses [Zerion position groups](https://developers.zerion.io/api-reference/wallets/get-wallet-fungible-positions) or [DeBank portfolio items](https://docs.cloud.debank.com/en/readme/api-models/portfolioitemobject) to match the tokens. Set up Zerion for an indexed EVM chain or DeBank for **All EVM networks**. The public RPC scan alone cannot identify Uniswap pools.
@@ -267,31 +278,33 @@ If Kraken is already connected, select **Refresh balances** and open **Staking**
 
 ### Free price lookups
 
+Choose **Settings → Primary price source** in each portfolio. Saving a new source checks current quotes. **Auto** tries the exchanges first. You can prefer **Kraken**, **Coinbase**, **Jupiter**, **CoinGecko**, **DefiLlama**, **CryptoCompare** or **DEX Screener**. If a provider lacks a usable price, FolioDock tries other sources for that holding. Open a holding to check which provider supplied its price.
+
+Jupiter covers Solana markets. [CoinGecko](https://docs.coingecko.com/reference/simple-token-price) and [DEX Screener](https://docs.dexscreener.com/api/reference) can look up supported mints and contracts. CryptoCompare needs a key under **API keys**. DefiLlama uses a saved Pro key first when available. Your selection applies to automatic prices and leaves manually priced holdings unchanged.
+
 After unlocking your portfolio, turn on **Live prices** in the header to update quotes and recalculate totals, charts and movers. The switch starts off each time you open or reload the app.
 
 ![The Live prices switch in the portfolio header](docs/screenshots/live-prices.png)
 
 - **Live** streams USD trades from [Coinbase](https://docs.cdp.coinbase.com/exchange/websocket-feed/channels) and [Kraken](https://docs.kraken.com/api/docs/websocket-v2/ticker/). Active tabs viewing the same portfolio share a server subscription. Only market symbols go to the exchanges for these subscriptions. No exchange keys are required. FolioDock groups trades into half-second updates and highlights price moves. Quiet markets may stay flat.
 - The **Live** chart shows up to five minutes in the current tab. Select another time range to see saved history while prices continue to update. Hidden tabs pause streaming. Turning Live off stops the stream in that tab.
-- While visible, the dashboard also checks exchange, Jupiter and Robinhood quotes about every 15 seconds. This covers xStock references, unmatched Solana tokens, and markets without an active stream. Other providers fill gaps up to once every two minutes. The server streams up to 100 pairs per venue and automatically reconnects if disconnected.
+- While visible, the dashboard checks the preferred provider and available exchange, Jupiter and Robinhood quotes about every 15 seconds. This covers xStocks, unmatched Solana tokens and markets without an active stream. Other providers fill gaps up to once every two minutes. The server streams up to 100 pairs per venue and automatically reconnects if disconnected.
 - If the switch stays at **Live · 15s** with supported pairs, allow outbound connections to `ws-feed.exchange.coinbase.com` and `ws.kraken.com`. If you use a reverse proxy, enable streaming responses without buffering for `/api/stream`. The browser connects only to your FolioDock server for prices.
 - Live mode uses the latest saved quantities and keeps manual prices unchanged. Use **Refresh balances** or **Settings → Automatic refresh** for wallet activity, staking rewards, NFT floors, pool balances and exchange deposits or withdrawals.
-- To reduce rate limits, FolioDock batches [Coinbase USD products](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/public/list-public-products) and [Kraken tickers](https://docs.kraken.com/api/docs/rest-api/get-ticker-information/). For crypto, Kraken holdings prefer Kraken and other supported assets prefer Coinbase. On-chain tokens are matched by their mint or network and contract address.
+- To reduce rate limits, FolioDock batches [Coinbase USD products](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/public/list-public-products) and [Kraken tickers](https://docs.kraken.com/api/docs/rest-api/get-ticker-information/). In Auto, Kraken holdings prefer Kraken and other supported assets prefer Coinbase. On-chain tokens are matched by their mint or network and contract address.
 - When a token has a price but no daily change, FolioDock looks for a saved unit price within an hour of the 24-hour mark. It can also use [DefiLlama history](https://api-docs.defillama.com/), [Coinbase’s 24-hour opening price](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-stats) or [Kraken’s five-minute history](https://docs.kraken.com/api/docs/rest-api/get-ohlc-data/). These requests use asset identifiers or market pairs.
 
 No key is required for public prices. Open an asset to check the quote source when available. If you run into rate limits, go to **API keys** and add a [Jupiter key](https://portal.jup.ag/) for Solana tokens or a [CoinGecko Demo key](https://www.coingecko.com/en/developers/dashboard) for broader coverage. [NearBlocks](https://nearblocks.io/apis) is optional for NEAR staking. Exchange balances still require read-only exchange credentials.
 
 Midnight on Kraken appears as **NIGHT**. An unavailable price appears as a dash and the holding is excluded from totals until a quote is available. Previously saved prices are marked as stale in sync details.
 
-### xStock reference prices
+### xStock market prices
 
-FolioDock values recognized xStocks in Solana wallets, EVM wallets and Kraken accounts using the underlying stock or ETF reference from [Jupiter Price API v3](https://developers.jup.ag/docs/price) (`stockData.price`). A small trade in a thinly traded pool can push the last swap price far from that reference. The reference estimates portfolio value. Actual sale prices may differ.
+Select **Refresh balances** after upgrading. Under **Assets → Stocks**, open a position to see the current source and 24-hour change. Verified xStocks follow the same primary source and fallback order as tokens. The price can differ from the underlying stock, particularly in thin markets or outside exchange hours.
 
-- Open **Assets → Stocks** and select a holding to see **Price from Jupiter stock reference**. FolioDock matches the [Solana mint](server/xstocks.json), [EVM deployment](server/xstocks-evm.json) or Kraken symbol and applies [share multipliers](https://docs.xstocks.fi/developers) to raw Solana balances once.
-- If a reference is unavailable, FolioDock can reuse a previous reference and label it as such. Without a verified price the holding stays unpriced. Manual prices remain unchanged.
-- After upgrading, select **Refresh balances** once. **Assets → Stocks** shows the 24-hour percentage. Open a stock to see the comparison timestamp and source when available. Older portfolio snapshots keep their original totals.
-- FolioDock looks for the nearest saved Jupiter reference for each stock within an hour of the 24-hour mark. If none is available, it requests public [Yahoo Finance price history](https://finance.yahoo.com/quote/VXUS/history/) for the underlying stock or ETF. The server sends only the [listing](server/stock-listings.json) and any required currency pair, and caches the history for six hours. Listing exceptions are based on the [xStocks asset directory](https://docs.xstocks.fi/apis/openapi/assets/list_public_assets).
-- The estimate uses the last completed five-minute interval at or before the comparison time, including extended hours when supplied. On weekends or holidays this may be an earlier close. Foreign listings use historical USD conversion rates. Public history can be delayed or unavailable. If no valid comparison exists, **24h %** shows a dash. Last-swap changes never supply the comparison.
+- FolioDock matches the [Solana mint](server/xstocks.json), [EVM deployment](server/xstocks-evm.json) or Kraken asset code. It combines the same issue across accounts and applies [share multipliers](https://docs.xstocks.fi/developers/multipliers) to raw Solana quantities once.
+- Quotes can come from [Kraken’s tokenized USD pairs](https://api.kraken.com/0/public/Ticker?asset_class=tokenized_asset), [Jupiter’s token price](https://developers.jup.ag/docs/price) and other supported token markets. Live Kraken trades update eligible holdings. A quote with less than $1 of reported Jupiter liquidity is skipped.
+- If market feeds have no price, FolioDock can use a labeled **Jupiter stock reference**. Its history stays separate from token prices. Robinhood stock tokens retain their own pricing.
 
 ### API status and fallbacks
 
@@ -469,7 +482,7 @@ The network picker includes 167 entries derived from Ledger's currency catalog a
 | Other networks | Blockchair, Blockbook and BlockCypher for supported UTXO chains. Public APIs for XRP, TRON, Stellar, Algorand, Sui, Aptos, Tezos, TON, Kaspa, VeChain, Hedera, MultiversX, Stacks, Waves, Filecoin and Flow. See [explorers and RPCs](server/explorers.ts). |
 | Coinbase | One [Advanced Trade account connection](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts) per portfolio. Use a Coinbase App ECDSA / ES256 key name and matching API private key in PEM format with View permission only. Includes available and held amounts and [trade history](#average-entry-and-trade-pl) when available. |
 | Kraken | One [Kraken Spot API connection](https://docs.kraken.com/exchange/guides/rest/authentication) per portfolio with Query Funds permission for balances. See [average entry](#average-entry-and-trade-pl) for optional trade and ledger permissions. [Kraken Earn](#kraken-earn) appears under Staking with rewards and estimated APR when available. |
-| Prices | [Jupiter references for xStocks](#xstock-reference-prices). Crypto prices use Coinbase and Kraken first, then available provider quotes, [Jupiter](https://developers.jup.ag/docs/portal/setup), optional DefiLlama Pro or CryptoCompare, [CoinGecko](https://docs.coingecko.com/reference/endpoint-overview), [DefiLlama](https://api-docs.defillama.com/) and [DEX Screener](https://docs.dexscreener.com/api/reference). Fallbacks depend on network, token identity and market coverage. See [pricing logic](server/markets.ts). |
+| Prices | Tokens and [xStocks](#xstock-market-prices) follow **Settings → Primary price source**. Auto uses Coinbase and Kraken first, then available provider quotes, [Jupiter](https://developers.jup.ag/docs/portal/setup), optional DefiLlama Pro or CryptoCompare, [CoinGecko](https://docs.coingecko.com/reference/endpoint-overview), [DefiLlama](https://api-docs.defillama.com/) and [DEX Screener](https://docs.dexscreener.com/api/reference). Fallbacks depend on network, token identity and market coverage. See [pricing logic](server/markets.ts). |
 
 Public explorers can rate-limit or block requests. Check the account’s sync warnings for incomplete or stale balances. For unsupported assets use **Manual tracking only**, or open an account and select **+ Position**. Enter a quantity and unit price in USD. Use a negative quantity for a liability. For a net USD position, use quantity 1 and the current net value as the unit price, or quantity −1 for net debt. Manual values stay fixed until edited. Check for overlap with receipt tokens or new provider coverage.
 

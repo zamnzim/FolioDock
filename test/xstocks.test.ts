@@ -88,13 +88,13 @@ function mock(t: TestContext, get: () => unknown) {
       if (item instanceof Response) return item
       return Response.json({ [vxus]: item })
     }
-    return Response.json({ result: { VXUSxUSD: { c: ['1500'] } } })
+    return Response.json({})
   })
   return calls
 }
 
-test('A single Jupiter reference values VXUSx across Solana, Kraken, EVM and pool components, without swap changes', async (t) => {
-  const calls = mock(t, () => row)
+test('A reference is the last fallback across wallets, exchange and pools if the only quote has negligible liquidity', async (t) => {
+  const calls = mock(t, () => ({ ...row, liquidity: 0.67 }))
   const sol = position()
   const raw = { ...sol, quantity: 1, rawQuantity: 1 }
   const kraken = position('Kraken')
@@ -108,13 +108,9 @@ test('A single Jupiter reference values VXUSx across Solana, Kraken, EVM and poo
   }
   const ps = [sol, raw, kraken, ethereum, pool, manual]
   await prices(ps, {})
-  assert.deepEqual(
-    calls.map((u) => u.href),
-    [
-      'https://api.jup.ag/price/v3?ids=' + vxus,
-      'https://query1.finance.yahoo.com/v8/finance/chart/VXUS?range=5d&interval=5m&includePrePost=true&events=splits',
-    ],
-  )
+  assert.equal(calls.filter((u) => u.hostname === 'api.jup.ag').length, 1)
+  assert.ok(calls.some((u) => u.hostname === 'api.coingecko.com'))
+  assert.ok(calls.some((u) => u.hostname === 'query1.finance.yahoo.com'))
   for (const p of [sol, raw, kraken, ethereum]) {
     assert.equal(p.price, price)
     assert.equal(p.priceSource, 'Jupiter stock reference')
@@ -150,7 +146,7 @@ test('Every catalogued xStock resolves to a canonical mint. On-chain symbols alo
   assert.equal(stockMint({ contract: vxus.toLowerCase(), chain: 'Solana', symbol: 'VXUSx' }), undefined)
 })
 
-test('Missing, malformed or rate-limited references never fall back to token or indexer prices', async (t) => {
+test('A token market works independently of missing or malformed reference metadata', async (t) => {
   let value: unknown
   const calls = mock(t, () => value)
   for (const bad of [undefined, null, 0, -1, 'Infinity', 'not a price', true]) {
@@ -158,13 +154,13 @@ test('Missing, malformed or rate-limited references never fall back to token or 
     const p = position()
     const state = portfolio(p)
     await monitor(state, () => prices([p], { 'DefiLlama Pro': { key: 'demo' } }))
-    assert.equal(p.price, null)
-    assert.equal(p.change, undefined)
-    assert.equal(p.priceSource, undefined)
-    assert.match(state.health?.Jupiter.error ?? '', /Underlying price/)
+    assert.equal(p.price, swap)
+    assert.equal(p.change, change)
+    assert.equal(p.priceSource, 'Jupiter')
+    assert.equal(state.health?.Jupiter?.error, undefined)
   }
   for (const bad of [
-    { usdPrice: swap },
+    { usdPrice: -1 },
     null,
     { stockData: { id: 'other', price: swap } },
     new Response(null, { status: 429 }),
@@ -174,62 +170,57 @@ test('Missing, malformed or rate-limited references never fall back to token or 
     await prices([p], {})
     assert.equal(p.price, null)
   }
-  assert.ok(calls.every((u) => u.host === 'api.jup.ag' && u.pathname === '/price/v3'))
+  assert.ok(calls.some((u) => u.host === 'coins.llama.fi'))
 })
 
-test('A balance sync can reuse a verified reference on outage, never a saved swap price', async (t) => {
-  let available = false
-  mock(t, () => (available ? row : { usdPrice: swap, priceChange24h: change }))
+test('A balance sync can reuse a previous token price on outage and labels it stale', async (t) => {
+  let available = true
+  mock(t, () => (available ? row : {}))
   const state = portfolio(position('Kraken'))
   const account = state.accounts[0]
   await refresh(state)
-  assert.equal(account.positions[0].price, null)
-  available = true
-  await refresh(state)
-  assert.equal(account.positions[0].price, price)
-  assert.equal(account.positions[0].priceSource, stockPriceSource)
+  assert.equal(account.positions[0].price, swap)
+  assert.equal(account.positions[0].priceSource, 'Jupiter')
   available = false
   await refresh(state)
-  assert.equal(account.positions[0].price, price)
-  assert.equal(account.positions[0].priceSource, 'Previous Jupiter stock reference')
+  assert.equal(account.positions[0].price, swap)
+  assert.equal(account.positions[0].priceSource, 'Previous Jupiter')
   assert.ok(account.warnings.some((text) => text.includes('previous prices')))
 })
 
-test('Upgrade rejects old swap quotes and 24h baselines. Live mode polls Jupiter even just after sync', async (t) => {
+test('Market quotes survive restarts and live mode updates xStock prices without mixing reference history', async (t) => {
   let available = true
-  const calls = mock(t, () => (available ? row : { usdPrice: swap }))
-  const state = portfolio(position('Kraken'))
+  const calls = mock(t, () => (available ? { usdPrice: 84 } : {}))
+  const state = portfolio({ ...position('Kraken'), price: 80, change: 1 })
   record(state, Date.now() - day + 1000)
   const dir = mkdtempSync(join(tmpdir(), 'fd-ref-')),
     password = randomUUID()
   const store = openStore(dir, password)
   store.save(state)
   const base = openStore(dir, password).read()
-  assert.equal(base.accounts[0].positions[0].price, null)
-  assert.equal(base.accounts[0].positions[0].change, undefined)
-  assert.deepEqual(assets(base.accounts, base.history)[0].values, [])
+  assert.equal(base.accounts[0].positions[0].price, 80)
+  assert.equal(base.accounts[0].positions[0].change, 1)
   const live = livePrices(new Map())
   await Promise.all([live.refresh(base), live.refresh(base)])
-  assert.equal(calls.length, 2)
+  assert.equal(calls.filter((u) => u.host === 'api.jup.ag').length, 1)
   const view = live.read(base)
   const item = view.accounts[0].positions[0]
-  assert.equal(item.price, price)
-  assert.equal(item.change, (price / 75 - 1) * 100)
-  assert.equal(view.history.at(-1)!.values.account, 2 * price)
-  assert.deepEqual(assets(view.accounts, view.history)[0].values, [price])
-  assert.equal(view.history[0].values.account, 2 * swap)
+  assert.equal(item.price, 84)
+  assert.ok(Math.abs(item.change! - 5) < 1e-9)
+  assert.equal(view.history.at(-1)!.values.account, 168)
+  assert.deepEqual(assets(view.accounts, view.history)[0].values, [80, 84])
   const old = structuredClone(view.accounts)
-  old[0].positions[0].price = 70
+  old[0].positions[0] = reference('VXUSx', 42)
   const withRef = { ...view, history: [snapshot(old, Date.now() - day + 1000)] }
   await live.refresh(withRef)
-  assert.ok(Math.abs(live.read(withRef).accounts[0].positions[0].change! - (price / 70 - 1) * 100) < 1e-9)
-  assert.equal(live.read(withRef).accounts[0].positions[0].stockBaseline?.source, 'Jupiter')
-  assert.equal(calls.filter((u) => u.hostname === 'query1.finance.yahoo.com').length, 1)
+  assert.notEqual(live.read(withRef).accounts[0].positions[0].change, 100)
+  assert.equal(live.read(withRef).accounts[0].positions[0].stockBaseline, undefined)
+  assert.equal(calls.filter((u) => u.hostname === 'query1.finance.yahoo.com').length, 0)
   available = false
   await live.refresh(view)
-  assert.equal(live.read(view).accounts[0].positions[0].priceSource, 'Previous Jupiter stock reference')
-  await live.refresh(state)
-  assert.equal(live.read(state).accounts[0].positions[0].price, null)
+  assert.equal(live.read(view).accounts[0].positions[0].priceSource, 'Jupiter')
+  await live.refresh(view, true)
+  assert.equal(live.read(view).accounts[0].positions[0].priceSource, 'Previous Jupiter')
 })
 function reference(symbol = 'VXUSx', amount = price): Position {
   return { ...position('Kraken'), symbol, price: amount, priceSource: stockPriceSource }

@@ -178,6 +178,9 @@ export type BasisFlow = {
 }
 export type Basis = { marks: TradeMark[]; estimated?: boolean; shared?: boolean; flows?: BasisFlow[] }
 export type Position = {
+  entryOverride?: number
+  xStockMint?: string
+  liquidStaking?: boolean
   basis?: Basis
   basisIssue?: 'history' | 'balance' | 'unsupported' | 'receipts' | 'quote' | 'ambiguous'
   assetClass?: AssetClass
@@ -260,7 +263,19 @@ export type Snapshot = {
   chains?: Record<string, Record<string, [number, number]>>
 }
 export type Health = Record<string, { checked: number; error?: string; success?: boolean }>
+export const priceSources = [
+  'Auto',
+  'Kraken',
+  'Coinbase',
+  'Jupiter',
+  'CoinGecko',
+  'DefiLlama',
+  'CryptoCompare',
+  'DEX Screener',
+] as const
+export type PriceSource = (typeof priceSources)[number]
 export type Portfolio = {
+  primaryPriceSource?: PriceSource
   accounts: Account[]
   history: Snapshot[]
   keys: Provider[]
@@ -361,7 +376,7 @@ export function snapshot(accounts: Account[], at = Date.now()): Snapshot {
     for (const p of a.positions)
       if (
         p.price !== null &&
-        positionKind(p) === 'asset' &&
+        (positionKind(p) === 'asset' || !!p.liquidStaking) &&
         (!isStockReference(p) || p.priceSource === stockPriceSource || p.priceSource === robinhoodPriceSource)
       )
         prices[priceKey(p)] = p.price
@@ -440,7 +455,12 @@ export function verifiedCoin(p: Position) {
   )
     return nativeIds[p.symbol]
 }
+export function canSetEntry(p: Position) {
+  return p.assetClass !== 'nft' && p.quantity > 0 && (positionKind(p) === 'asset' || !!p.liquidStaking)
+}
+
 export function holdingKey(p: Position) {
+  if (p.xStockMint && !p.manual) return 'xstock:' + p.symbol
   if (
     p.assetClass === 'stock' &&
     !p.manual &&

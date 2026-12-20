@@ -17,6 +17,9 @@ import { z } from 'zod'
 import { InputError, normalizeAddress } from './addresses.ts'
 import {
   bitcoinTypes,
+  priceSources,
+  canSetEntry,
+  holdingKey,
   evmNetworks,
   nativeNetworks,
   network,
@@ -278,9 +281,29 @@ export async function makeApp(dir: string, password?: string) {
         startSync(input.id)
         return view()
       })
-      api.post('/settings', async (req) => {
-        const { interval, includeNfts, minimumUsd, showNftArtwork } = z
+      api.post('/entry', async (req) => {
+        const { asset, price } = z
           .object({
+            asset: z.string().min(1).max(512),
+            price: z.number().finite().positive().max(1e15).nullable(),
+          })
+          .strict()
+          .parse(req.body)
+        const { edit, view } = current(req)
+        edit((s) => {
+          const matches = s.accounts
+            .flatMap((a) => a.positions)
+            .filter((p) => canSetEntry(p) && holdingKey(p) === asset)
+          if (!matches.length) throw new InputError('This asset is no longer in the portfolio.')
+          if (price === null) delete s.entryOverrides?.[asset]
+          else (s.entryOverrides ??= {})[asset] = price
+        })
+        return view()
+      })
+      api.post('/settings', async (req) => {
+        const { interval, includeNfts, minimumUsd, showNftArtwork, primaryPriceSource } = z
+          .object({
+            primaryPriceSource: z.enum(priceSources).optional(),
             includeNfts: z.boolean().optional(),
             showNftArtwork: z.boolean().optional(),
             minimumUsd: z.number().finite().min(0).max(1e15).optional(),
@@ -290,14 +313,17 @@ export async function makeApp(dir: string, password?: string) {
               .refine((v) => [0, 5, 15, 30, 60, 240].includes(v)),
           })
           .parse(req.body)
-        const { edit, view } = current(req)
-        edit((s) => {
+        const target = current(req)
+        const reprice =
+          primaryPriceSource && primaryPriceSource !== (target.read().primaryPriceSource ?? 'Auto')
+        target.edit((s) => {
           s.interval = interval
+          if (primaryPriceSource) s.primaryPriceSource = primaryPriceSource
           if (includeNfts != null) s.includeNfts = includeNfts
           if (showNftArtwork != null) s.showNftArtwork = showNftArtwork
           if (minimumUsd != null) s.minimumUsd = minimumUsd
         })
-        return view()
+        return reprice ? target.quotes(true) : target.view()
       })
       api.post('/keys', async (req) => {
         const { provider, key: k, secret } = key.parse(req.body)

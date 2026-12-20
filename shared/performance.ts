@@ -46,27 +46,36 @@ function prior<T extends [number, ...number[]]>(rows: T[], time: number): T | un
 const empty: TradeMark = [0, 0, 0, 0, 0, 0]
 const at = (b: Basis, time: number) => prior(b.marks, time) ?? empty
 
-// Average entry is quantity-weighted across matched exchange balances, never across
-// unsupported wallets. Sales reduce the remaining cost at the pre-sale average.
+// Manual entries cover current units only. Keep imported fills intact for sales and period returns.
 export function entrySummary(ps: Position[]) {
   let cost = 0,
     quantity = 0,
     realized = 0,
     marked = 0,
     priced = 0,
+    manual = false,
+    hasHistory = false,
     estimated = false,
     shared = false
   for (const p of ps) {
     const m = p.basis?.marks.at(-1)
-    if (!m || m[1] <= 0 || p.quantity <= 0) continue
-    cost += (m[2] * p.quantity) / m[1]
+    if (p.quantity <= 0) continue
+    if (p.entryOverride != null) {
+      manual = true
+      cost += p.entryOverride * p.quantity
+    } else if (m && m[1] > 0) {
+      cost += (m[2] * p.quantity) / m[1]
+      estimated ||= !!p.basis?.estimated
+    } else continue
     quantity += p.quantity
-    if (!p.basis?.shared) realized += m[3]
+    if (m && !p.basis?.shared) {
+      hasHistory = true
+      realized += m[3]
+    }
     if (p.price != null) {
       marked += p.price * p.quantity
       priced += p.quantity
     }
-    estimated ||= !!p.basis?.estimated
     shared ||= !!p.basis?.shared
   }
   if (!quantity || !cost) return
@@ -75,7 +84,8 @@ export function entrySummary(ps: Position[]) {
     average: cost / quantity,
     quantity,
     cost,
-    realized: shared ? null : realized,
+    realized: shared || !hasHistory ? null : realized,
+    manual,
     gain,
     percent: gain == null ? null : (gain / cost) * 100,
     estimated,
@@ -88,7 +98,10 @@ export function tradingPositions(accounts: Account[]): Position[] {
   for (const a of accounts) {
     const pool = new Set<string>()
     for (const p of a.positions) {
-      if (!p.basis) continue
+      if (!p.basis) {
+        if (p.entryOverride != null) result.push(p)
+        continue
+      }
       if (!p.basis.shared) result.push(p)
       else if (!pool.has(p.symbol)) {
         const quantity = a.positions
@@ -160,7 +173,9 @@ function track(
     if (t === start && prices.length && Math.abs(prices[0][0] - start) <= tolerance[range])
       return prices[0][1]
   }
-  if (mode === 'price') {
+  // An override has no acquisition date. If the ledger is missing, a period
+  // comparison is only an estimate on today's units, and needs an opening quote.
+  if (mode === 'price' || (mode === 'pnl' && !p.basis && p.entryOverride != null)) {
     const unit = quote(start)
     if (!unit || !p.price || !p.quantity) return
     return {
@@ -170,11 +185,24 @@ function track(
       times,
       read(t) {
         const price = quote(t)
-        return price == null ? undefined : price * p.quantity
+        return price == null ? undefined : (mode === 'price' ? price : price - unit) * p.quantity
       },
     }
   }
   const b = p.basis
+  if (mode === 'entry' && p.entryOverride != null && p.price != null && p.quantity > 0) {
+    const unit = p.entryOverride
+    return {
+      base: unit * p.quantity,
+      delta: (p.price - unit) * p.quantity,
+      quantity: p.quantity,
+      times,
+      read(t) {
+        const v = quote(t)
+        return v == null ? undefined : (v - unit) * p.quantity
+      },
+    }
+  }
   if (!b || (b.shared && mode === 'pnl')) return
   const end = b.marks.at(-1)!
   // Gains are changes in realized + open P&L. Do not treat purchases as inflows of profit.
@@ -269,6 +297,7 @@ export function performanceFor(
     points,
     covered: lines.length,
     quantity,
+    estimated: mode === 'pnl' && ps.some((p, i) => !!tracks[i] && !p.basis && p.entryOverride != null),
     partial: lines.length > 0 && lines.length < ps.length,
   }
 }

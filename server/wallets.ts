@@ -5,6 +5,7 @@ import { rpcTokens } from './evm-balances.ts'
 import { checked } from './health.ts'
 import { solanaYield, solanaNames } from './yields.ts'
 import { combinePools, depositDetails, pair, poolValue, type Leg } from './pools.ts'
+import { liquidContracts } from './liquid.ts'
 import { contracts, mints, stocks, stockLogo } from './tokens.ts'
 import {
   network,
@@ -193,6 +194,7 @@ async function explorerTokens(n: Network, address: string, keys: Keys): Promise<
       n.chain === 4663 ||
       candidate.price != null ||
       candidate.assetClass === 'stock' ||
+      candidate.liquidStaking ||
       contracts[n.chain!]?.some(([id]) => id === contract)
     )
       tokens.set(contract, candidate)
@@ -321,7 +323,8 @@ export async function evm(
       ...saved.filter(missing),
       ...extra.filter((p) => missing(p) && !previousContracts.has(p.contract!)),
     ]
-    if (!contracts[chain] && !candidates.length) return discovered
+    if (!contracts[chain] && !candidates.length && !(liquidContracts(chain) && (active || !all)))
+      return discovered
     const checkedTokens = await rpcTokens(c, address, candidates, warnings).catch(() => {
       warnings.push(
         c.name + ' contract checks unavailable.' + (saved.length ? ' Showing previous token balances.' : ''),

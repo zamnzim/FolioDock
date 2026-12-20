@@ -113,7 +113,7 @@ export const keyInfo: Record<Provider, { detail: string; hint: string; url: stri
     url: 'https://www.coingecko.com/en/developers/dashboard',
   },
   Jupiter: {
-    detail: 'Solana tokens and xStock references',
+    detail: 'Solana token and xStock prices',
     hint: 'Jupiter works without a key at a lower rate. Add a free API key to increase your limit for token and xStock lookups.',
     url: 'https://portal.jup.ag/',
   },

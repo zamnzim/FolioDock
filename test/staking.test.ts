@@ -96,6 +96,43 @@ test('A NEAR contract balance works without a deposit ledger, liquid RPC or vali
     [[1, 'Withdrawable', undefined, undefined, 'staking']],
   )
 })
+test('NEAR liquid staking reads exact 24-decimal balances and retains failed shares once alongside native balances', async (t) => {
+  let unavailable = false
+  mock(t, (url, body) => {
+    if (url.host === 'api.fastnear.com') return { pools: [] }
+    if (url.pathname.includes('staking-deposits')) return []
+    const params = body?.params
+    if (params?.request_type === 'view_account' && !unavailable)
+      return { result: { amount: '3000000000000000000000000' } }
+    if (params?.method_name === 'ft_balance_of') {
+      const isMeta = params.account_id === 'meta-pool.near'
+      if (isMeta && unavailable) return new Response(null, { status: 503 })
+      assert.deepEqual(JSON.parse(Buffer.from(params.args_base64, 'base64').toString()), {
+        account_id: 'alice.near',
+      })
+      const raw = isMeta ? '1500000000000000000000000' : unavailable ? '0' : '2000000000000000000000000'
+      return { result: { result: [...Buffer.from(JSON.stringify(raw))] } }
+    }
+    return new Response(null, { status: 503 })
+  })
+  const ps = await nearWallet('alice.near', {}, [], [])
+  assert.deepEqual(
+    ps.map((p) => [p.symbol, p.quantity, positionKind(p)]),
+    [
+      ['NEAR', 3, 'asset'],
+      ['stNEAR', 1.5, 'staking'],
+      ['LiNEAR', 2, 'staking'],
+    ],
+  )
+  unavailable = true
+  const warnings: string[] = []
+  const next = await nearWallet('alice.near', {}, ps, warnings)
+  assert.deepEqual(
+    next.map((p) => p.quantity),
+    [3, 1.5],
+  )
+  assert.ok(warnings.some((w) => w.includes('liquid staking')))
+})
 test('Delegated Cardano stays spendable and appears once with lifetime rewards and recent pool return', async (t) => {
   mock(t, (u) =>
     u.pathname.endsWith('pool_history')

@@ -147,7 +147,7 @@ export function compareAssets(rows: Asset[], history: Snapshot[], series: Series
     return {
       ...a,
       change: result.percent,
-      partialChange: result.partial,
+      partialChange: result.partial || result.estimated,
       values: result.points.map((p) => p.balance),
     }
   })
@@ -155,6 +155,97 @@ export function compareAssets(rows: Asset[], history: Snapshot[], series: Series
 function signed(n: number | null) {
   return n == null ? '—' : (n > 0 ? '+' : '') + money(n)
 }
+export function EntryEditor({ id, positions }: { id: string; positions: Position[] }) {
+  const { hidden, demo, save, comparison, compare } = useUI()
+  const [draft, setDraft] = useState<string>()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const current = positions.find((p) => p.entryOverride != null)?.entryOverride
+  if (hidden || demo || !positions.some((p) => p.quantity > 0)) return null
+  async function update(price: number | null) {
+    setPending(true)
+    setError('')
+    try {
+      await save(
+        'entry',
+        { asset: id, price },
+        price == null ? 'Automatic entry restored' : 'Average entry saved',
+      )
+      setDraft(undefined)
+      if (price != null) compare({ ...comparison, mode: 'entry' })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to save this entry.')
+    } finally {
+      setPending(false)
+    }
+  }
+  if (draft === undefined)
+    return (
+      <button
+        className="secondary entry-action"
+        type="button"
+        onClick={() => setDraft(String(current ?? entrySummary(positions)?.average ?? ''))}
+      >
+        {current != null
+          ? 'Edit manual entry'
+          : entrySummary(positions)
+            ? 'Override average entry'
+            : 'Add average entry'}
+      </button>
+    )
+  return (
+    <form
+      className="entry-editor"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void update(Number(draft))
+      }}
+    >
+      <label>
+        Average entry (USD per unit)
+        <input
+          autoFocus
+          required
+          type="number"
+          inputMode="decimal"
+          min="0"
+          max="1000000000000000"
+          step="any"
+          placeholder="0.00"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+      </label>
+      <small>
+        Applies to this asset across this portfolio until you clear it. Imported trades and realized gains
+        stay unchanged.
+      </small>
+      {error && <small role="alert">{error}</small>}
+      <div>
+        <button className="primary" disabled={pending || !(Number(draft) > 0)}>
+          Save entry
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          disabled={pending}
+          onClick={() => {
+            setDraft(undefined)
+            setError('')
+          }}
+        >
+          Cancel
+        </button>
+        {current != null && (
+          <button type="button" className="entry-action" disabled={pending} onClick={() => update(null)}>
+            Use automatic
+          </button>
+        )}
+      </div>
+    </form>
+  )
+}
+
 function Entry({ asset: a }: { asset: Asset }) {
   const { hidden } = useUI()
   const ps = a.entries.map((e) => e.p)
@@ -223,7 +314,7 @@ function Entry({ asset: a }: { asset: Asset }) {
       <small>
         {partial ? 'Partial history · ' : ''}
         {hidden ? '••••' : quantity(b.quantity) + (partial ? ' of ' + quantity(a.quantity) : '')} {a.symbol} ·{' '}
-        {sources.join(' + ')}
+        {b.manual ? 'Manual entry' : sources.join(' + ')}
       </small>
       {receipts.length > 0 && (
         <details className="receipt-details">
@@ -265,7 +356,8 @@ function Entry({ asset: a }: { asset: Asset }) {
       )}
       <details>
         <summary>Trade breakdown</summary>
-        {matches.length > 1 &&
+        {!b.manual &&
+          matches.length > 1 &&
           matches.map(({ account, p }) => (
             <div className="row-between" key={account.id + p.id}>
               <span>{account.name} average</span>
@@ -285,7 +377,9 @@ function Entry({ asset: a }: { asset: Asset }) {
           </div>
         ))}
         <small>
-          Purchases include reported fees. Sales keep the average entry of remaining units unchanged.{' '}
+          {b.manual
+            ? 'Manual entry applies to remaining units. Realized gains use imported trades. '
+            : 'Purchases include reported fees. Sales keep the average entry of remaining units unchanged. '}
           {b.estimated && !hasEstimate
             ? 'Some trades use native USD estimates or a $1 stablecoin conversion. '
             : ''}
@@ -341,11 +435,16 @@ export function AssetPerformance({ asset: a }: { asset: Asset }) {
       {!market && (
         <small className="trade-caption">
           {mode === 'entry'
-            ? 'The chart shows unrealized P&L. The percentage compares today’s price with average entry.'
-            : 'Period P&L includes sales and changes in open gains, adjusted for purchases.'}
+            ? positions.some((p) => p.entryOverride != null)
+              ? 'The chart compares the current quantity at each market price with your manual entry.'
+              : 'The chart shows unrealized P&L. The percentage compares today’s price with average entry.'
+            : result.estimated
+              ? 'Estimated period P&L uses the current quantity for manual entries without trade history.'
+              : 'Period P&L includes sales and changes in open gains, adjusted for purchases.'}
         </small>
       )}
       <Entry asset={a} />
+      <EntryEditor key={a.id} id={a.id} positions={a.entries.map(({ p }) => p)} />
     </>
   )
 }
@@ -362,17 +461,28 @@ export function TradeChart({
   const { hidden, comparison, compare } = useUI()
   const { range } = comparison
   const start = Date.now() - duration[range]
-  const ps = tradingPositions(accounts).filter(
+  const trades = tradingPositions(accounts).filter(
     (p) => p.quantity > 0 || (p.basis?.marks.at(-1)?.[0] ?? 0) > start,
   )
+  const [fromEntry, setFromEntry] = useState(trades.every((p) => !p.basis))
+  const ps = fromEntry
+    ? accounts
+        .flatMap((a) => a.positions)
+        .filter((p) => p.quantity > 0 && (p.entryOverride != null || p.basis))
+    : trades
   const { series, loading } = useSeries(ps, range)
-  const r = performanceFor(ps, history, series, range, 'pnl')
+  const r = performanceFor(ps, history, series, range, fromEntry ? 'entry' : 'pnl')
   return (
     <section className="panel balance trading-chart">
       <div className="row-between">
         <div className="measure-choices">
           <button onClick={exit}>Balance</button>
-          <button aria-pressed="true">Trade P&L</button>
+          <button aria-pressed={!fromEntry} onClick={() => setFromEntry(false)}>
+            Trade P&L
+          </button>
+          <button aria-pressed={fromEntry} onClick={() => setFromEntry(true)}>
+            From entry
+          </button>
         </div>
         <RangeSelect range={range} choose={(range) => compare({ ...comparison, range })} />
       </div>
@@ -380,19 +490,31 @@ export function TradeChart({
       <div className="summary">
         {!hidden && <Change n={r.percent} pill />}
         <span>
-          {range} P&L · {r.covered} of {ps.length} matched positions
+          {fromEntry ? 'Unrealized P&L' : range + ' P&L'} · {r.covered} of {ps.length} positions
         </span>
       </div>
       {r.points.length >= 2 ? (
-        <Chart points={r.points} hidden={hidden} live={false} label="Trade P&L over time" />
+        <Chart
+          points={r.points}
+          hidden={hidden}
+          live={false}
+          label={fromEntry ? 'Unrealized P&L over time' : 'Trade P&L over time'}
+        />
       ) : (
         <div className="empty chart-empty">
-          {loading ? 'Loading prices…' : 'No matching trades and opening prices for this interval.'}
+          {loading
+            ? 'Loading prices…'
+            : fromEntry
+              ? 'Waiting for more price history.'
+              : 'No matching trades and opening prices for this interval.'}
         </div>
       )}
       <small>
-        Matched holdings only. Transfers between tracked accounts count once. Returns use opening value plus
-        purchases and external deposits.
+        {fromEntry
+          ? 'Open gains use the average entry for each holding. Manual entries apply to today’s quantity.'
+          : r.estimated
+            ? 'Estimated for manual entries without trade history using the current quantity and opening price.'
+            : 'Matched holdings only. Transfers between tracked accounts count once. Returns use opening value plus purchases and external deposits.'}
       </small>
     </section>
   )

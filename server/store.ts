@@ -17,6 +17,9 @@ import {
   snapshot,
   assetKey,
   holdingKey,
+  canSetEntry,
+  type PriceSource,
+  type Provider,
   isStockReference,
   priceKey,
   stripAddress,
@@ -33,11 +36,12 @@ import { nftLogo } from './artwork.ts'
 import { monitor, checked } from './health.ts'
 import type { Health, Position } from '../shared/model.ts'
 import { supplement, classify } from './extra.ts'
-import { stockMint, clearSwapQuote } from './xstocks.ts'
 import { wallet } from './wallets.ts'
 
 export type State = {
   transfers?: Archive
+  entryOverrides?: Record<string, number>
+  primaryPriceSource?: PriceSource
   minimumUsd?: number
   includeNfts?: boolean
   showNftArtwork?: boolean
@@ -60,9 +64,10 @@ export function portfolioView(s: State) {
       if (p.assetClass === 'nft') {
         const { artUrl, artMetadata, logo, ...item } = p
         positions.push(s.showNftArtwork ? { ...item, logo: nftLogo(p) } : item)
-      } else if (!min || positionKind(p) !== 'asset' || meetsMinimum(totals.get(holdingKey(p))!, min))
-        positions.push(p)
-      else if (p.manual) hiddenManual.push(p)
+      } else if (!min || positionKind(p) !== 'asset' || meetsMinimum(totals.get(holdingKey(p))!, min)) {
+        const entry = s.entryOverrides?.[holdingKey(p)]
+        positions.push(entry != null && canSetEntry(p) ? { ...p, entryOverride: entry } : p)
+      } else if (p.manual) hiddenManual.push(p)
     }
     return { ...a, positions, hiddenManual }
   })
@@ -87,12 +92,12 @@ export function portfolioView(s: State) {
     }
     return { ...point, values, nfts, chains }
   })
-  const { transfers, ...visible } = s
+  const { transfers, entryOverrides, ...visible } = s
   return {
     ...visible,
     accounts,
     history,
-    keys: Object.keys(s.keys),
+    keys: Object.keys(s.keys) as Provider[],
     minimumUsd: min,
     includeNfts: s.includeNfts ?? false,
     showNftArtwork: s.showNftArtwork ?? false,
@@ -110,14 +115,8 @@ function singlePortfolio(state: State, configured: boolean): Library {
 
 function prepare(state: State) {
   for (const a of state.accounts) {
-    let refreshStocks = false
-    for (const p of a.positions) {
-      classify(p)
-      if (p.manual || p.assetClass === 'nft' || !stockMint(p)) continue
-      if (p.price != null && !isStockReference(p)) refreshStocks = true
-      clearSwapQuote(p)
-    }
-    if (refreshStocks) a.warnings.push('Refresh balances to load underlying xStock reference prices.')
+    a.warnings = a.warnings.filter((w) => !w.includes('underlying xStock reference prices'))
+    for (const p of a.positions) classify(p)
   }
 }
 
@@ -285,12 +284,14 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache, histor
       ]
     }
   }
+  for (const a of fresh) for (const p of a.positions) classify(p)
   await prices(
     [...fresh].flatMap((a) => a.positions),
     s.keys,
     cache,
     false,
     s.history,
+    s.primaryPriceSource,
   )
   for (const a of fresh) {
     const old = new Map(previous.get(a.id)?.map((p) => [p.id, p]))
@@ -312,7 +313,6 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache, histor
         p.rawQuantity == null &&
         (!p.protocol || p.coinId) &&
         saved?.price != null &&
-        (!stockMint(p) || isStockReference(saved)) &&
         assetKey(saved) === assetKey(p)
       ) {
         p.price = saved.price

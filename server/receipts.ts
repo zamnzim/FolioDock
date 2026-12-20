@@ -14,7 +14,7 @@ const valid = (v: number) => Number.isFinite(v) && v > 0
 export const eligible = (p: Position) =>
   !p.manual &&
   !p.protocol &&
-  positionKind(p) === 'asset' &&
+  (positionKind(p) === 'asset' || !!p.liquidStaking) &&
   p.assetClass !== 'nft' &&
   valid(p.quantity) &&
   p.rawQuantity == null
