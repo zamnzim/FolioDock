@@ -1,7 +1,7 @@
 {
   "name": "foliodock",
   "description": "Self-hosted, read-only multichain portfolio dashboard",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
@@ -29,6 +29,7 @@
     "@scure/btc-signer": "^2.5.0",
     "@simplewebauthn/browser": "14.2.0",
     "@simplewebauthn/server": "14.2.1",
+    "@solana/addresses": "8.7.0",
     "bs58": "^6.0.0",
     "fastify": "^5.12.10",
     "ipaddr.js": "^2.5.0",

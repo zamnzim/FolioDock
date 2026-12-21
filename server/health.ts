@@ -39,12 +39,15 @@ const hosts: Record<string, string> = {
   'validators-api.marinade.finance': 'Marinade',
   'api-mainnet.magiceden.dev': 'Magic Eden',
   'api.kamino.finance': 'Kamino',
+  'yields.llama.fi': 'DefiLlama yields',
   'api.dexscreener.com': 'DEX Screener',
   'api.xstocks.fi': 'xStocks',
   'api.fastnear.com': 'FastNEAR',
 }
 export function source(url: string) {
   const { hostname, pathname } = new URL(url)
+  if (hostname === 'api.jup.ag' && pathname.startsWith('/lend/')) return 'Jupiter Lend'
+  if (hostname === 'api.kamino.finance' && pathname.startsWith('/kvaults/')) return 'Kamino vaults'
   if (hostname === 'lb.routeme.sh') return 'RouteMesh'
   if (hostname.endsWith('.rpc.thirdweb.com') && pathname !== '/') return 'thirdweb'
   if (hostname === 'api.robinhood.com')
@@ -125,8 +128,11 @@ export function responseProblem(name: string, data: any): string | undefined {
     (name === 'Helius' && data.result == null) ||
     (name === 'Zerion' && !Array.isArray(data.data)) ||
     (name === 'Vybe' && !Array.isArray(data.data?.portfolio ?? data.portfolio)) ||
+    (name === 'Jupiter Lend' && !Array.isArray(data)) ||
     (name === 'DeBank' && !Array.isArray(data)) ||
-    (name.startsWith('DefiLlama') && (!data.coins || typeof data.coins !== 'object')) ||
+    (name === 'DefiLlama yields'
+      ? !Array.isArray(data.data)
+      : name.startsWith('DefiLlama') && (!data.coins || typeof data.coins !== 'object')) ||
     (name === 'OpenSea' && !Array.isArray(data.nfts) && !data.total) ||
     (name === 'Beaconcha.in' && !Array.isArray(data.data) && !data.data?.data_freshness)
   )

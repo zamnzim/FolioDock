@@ -13,8 +13,7 @@ type Ledger = Map<Position, Receipt[]>
 const valid = (v: number) => Number.isFinite(v) && v > 0
 export const eligible = (p: Position) =>
   !p.manual &&
-  !p.protocol &&
-  (positionKind(p) === 'asset' || !!p.liquidStaking) &&
+  ((!p.protocol && (positionKind(p) === 'asset' || !!p.liquidStaking)) || !!p.defiToken) &&
   p.assetClass !== 'nft' &&
   valid(p.quantity) &&
   p.rawQuantity == null

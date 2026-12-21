@@ -109,7 +109,7 @@ export function coverage(id: string) {
   if (Object.hasOwn(cosmos, id))
     return 'Sync liquid balances, validator delegations, unbonding funds and pending native rewards through public Cosmos APIs.'
   if (id === 'solana')
-    return 'SOL and SPL via public RPC or Helius. Includes native staking and NFTs. Vybe or Kamino supplies DeFi positions.'
+    return 'SOL, SPL and NFTs via public RPC or Helius. Includes native staking, liquid staking, Jupiter Vote, Jupiter Lend and Kamino. Vybe adds indexed DeFi positions.'
   if (id === 'evm')
     return (
       'Checks native balances on ' +
@@ -181,6 +181,14 @@ export type Position = {
   entryOverride?: number
   xStockMint?: string
   liquidStaking?: boolean
+  // Wallet-held DeFi tokens retain the same entry history as other fungible balances.
+  defiToken?: boolean
+  vaultId?: string
+  vaultShares?: number
+  receiptMint?: string
+  underlying?: { symbol: string; perShare: number; price?: number }
+  earnedNote?: string
+  yieldStart?: { at: number; rate: number }
   basis?: Basis
   basisIssue?: 'history' | 'balance' | 'unsupported' | 'receipts' | 'quote' | 'ambiguous'
   assetClass?: AssetClass
@@ -376,7 +384,7 @@ export function snapshot(accounts: Account[], at = Date.now()): Snapshot {
     for (const p of a.positions)
       if (
         p.price !== null &&
-        (positionKind(p) === 'asset' || !!p.liquidStaking) &&
+        (positionKind(p) === 'asset' || !!p.liquidStaking || !!p.defiToken) &&
         (!isStockReference(p) || p.priceSource === stockPriceSource || p.priceSource === robinhoodPriceSource)
       )
         prices[priceKey(p)] = p.price
@@ -456,7 +464,11 @@ export function verifiedCoin(p: Position) {
     return nativeIds[p.symbol]
 }
 export function canSetEntry(p: Position) {
-  return p.assetClass !== 'nft' && p.quantity > 0 && (positionKind(p) === 'asset' || !!p.liquidStaking)
+  return (
+    p.assetClass !== 'nft' &&
+    p.quantity > 0 &&
+    (positionKind(p) === 'asset' || !!p.liquidStaking || !!p.defiToken)
+  )
 }
 
 export function holdingKey(p: Position) {

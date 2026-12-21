@@ -123,8 +123,14 @@ const accounts: Account[] = [
         earned: 0.47,
         earnedSource: 'tracked',
       },
-      holding('USDC', 3226.85, 'Solana'),
-      holding('JUP', 1680, 'Solana'),
+      holding('USDC', 1226.85, 'Solana'),
+      {
+        ...holding('USDC', 2000, 'Solana', 'Kamino', 'Vault', 6.23),
+        poolName: 'USDC Prime',
+        earned: 72.41,
+        earnedSource: 'reported',
+      },
+      { ...holding('JUP', 1680, 'Solana', 'Jupiter', 'Governance token'), defiToken: true },
       holding('VVV', 50, 'Solana'),
       { ...holding('AAPLx', 6.65, 'Solana'), assetClass: 'stock' },
       {

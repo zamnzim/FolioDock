@@ -111,7 +111,7 @@ export async function priceSeries(
       !wanted.has(key) ||
       p.manual ||
       p.assetClass === 'nft' ||
-      (positionKind(p) !== 'asset' && !p.basis && !p.liquidStaking)
+      (positionKind(p) !== 'asset' && !p.basis && !p.liquidStaking && !p.defiToken)
     )
       continue
     allowed.set(key, p)

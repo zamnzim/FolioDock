@@ -2,8 +2,6 @@ import { scopedUrl, useUI } from './context.ts'
 import type { Location } from '../shared/locations.ts'
 import type { Asset } from './format.ts'
 import { useState, type CSSProperties } from 'react'
-import Coinbase from '@web3icons/core/svgs/exchanges/background/coinbase.svg.js'
-import Kraken from '@web3icons/core/svgs/exchanges/background/kraken.svg.js'
 import { Layers, Wallet, ChevronDown, X } from 'lucide-react'
 import { network, networks } from '../shared/model.ts'
 
@@ -47,10 +45,80 @@ const coins: Record<string, string> = {
   jupiter: 'jup',
   raydium: 'ray',
   kamino: 'kmno',
+  xorca: 'orca',
+  juiced: 'jupusd',
+  wrseth: 'rseth',
+  wsthype: 'hype',
+  dsol: 'drift',
+  behype: 'ethfi',
   'usdc.e': 'usdc',
   'usdt.e': 'usdt',
   'weth.e': 'weth',
   'wbtc.e': 'wbtc',
+}
+// Provider names often include a product or version. Keep this lookup separate
+// from token tickers so protocol aliases cannot replace an unrelated coin logo.
+const providers: Record<string, string> = {
+  kamino: 'kmno',
+  jupiter: 'jup',
+  orca: 'orca',
+  raydium: 'ray',
+  meteora: 'meteora',
+  marinade: 'mnde',
+  jito: 'jto',
+  save: 'slnd',
+  solend: 'slnd',
+  sanctum: 'sanctum',
+  drift: 'drift',
+  aave: 'aave',
+  compound: 'comp',
+  morpho: 'morpho',
+  spark: 'spk',
+  uniswap: 'uni',
+  sushiswap: 'sushi',
+  curve: 'crv',
+  convex: 'cvx',
+  lido: 'ldo',
+  rocketpool: 'rpl',
+  benqi: 'qi',
+  yearn: 'yfi',
+  ethena: 'ena',
+  pendle: 'pendle',
+  aerodrome: 'aero',
+  pancakeswap: 'cake',
+  balancer: 'bal',
+  maker: 'mkr',
+  makerdao: 'mkr',
+  beefy: 'bifi',
+  eigenlayer: 'eigen',
+  etherfi: 'ethfi',
+  puffer: 'puffer',
+  maple: 'syrup',
+  stader: 'stader',
+  silo: 'silo',
+  renzo: 'rez',
+  kelp: 'rseth',
+  gmx: 'gmx',
+  fluid: 'fluid',
+  sky: 'sky',
+  ondo: 'ondo',
+  solayer: 'layer',
+  saber: 'sbr',
+  euler: 'eul',
+  justlend: 'jst',
+  hyperliquid: 'hype',
+  kinetiq: 'khype',
+  hyperbeat: 'ethfi',
+  '1inch': '1inch',
+}
+export function providerIcon(name: string) {
+  const key = name
+    .trim()
+    .toLowerCase()
+    .replace(/^(ether[. -]fi|rocket[ -]pool)/, (part) => part.replace(/[. -]/g, ''))
+    .split(/[^a-z0-9]/)[0]
+    .replace(/v\d+$/, '')
+  return Object.hasOwn(providers, key) ? providers[key] : name
 }
 function tokenIcon(name: string) {
   const ticker = name.trim().toLowerCase()
@@ -73,8 +141,7 @@ function picture(id: string, chain: boolean) {
       (symbol && !['BTC', 'ETH', 'USDC'].includes(symbol) && tokenIcon(symbol))
     )
   }
-  if (id === 'Coinbase' || id === 'Kraken')
-    return 'data:image/svg+xml,' + encodeURIComponent(id === 'Coinbase' ? Coinbase : Kraken)
+  if (id === 'Coinbase' || id === 'Kraken') return paths['exchange/' + id.toLowerCase()]
   return tokenIcon(id)
 }
 

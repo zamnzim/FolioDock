@@ -41,10 +41,11 @@ import {
   value,
 } from '../shared/model.ts'
 import { useUI, keyInfo, type Modal } from './context.ts'
-import { Logo, AssetLogo, LocationLogo } from './icons.tsx'
+import { Logo, AssetLogo, LocationLogo, providerIcon } from './icons.tsx'
 import { locationOf } from '../shared/locations.ts'
 import { filterAccounts } from './networks.ts'
-import { ago, assets, money, quantity, stakingRate } from './format.ts'
+import { ago, assets, money, quantity, stakingRate, isVault, yieldStats } from './format.ts'
+import { Earned } from './yield.tsx'
 import { AccountIcon } from './portfolio.tsx'
 import { AssetPerformance, EntryEditor } from './performance.tsx'
 import { entrySummary } from '../shared/performance.ts'
@@ -604,7 +605,7 @@ function Manual({ a, p }: { a: Account; p?: Position }) {
                 id: p?.id,
                 symbol: f.get('symbol'),
                 assetClass: ['token', 'nft', 'stock'].includes(kind) ? kind : undefined,
-                poolName: kind === 'staking' ? f.get('protocol') : undefined,
+                poolName: kind === 'staking' ? f.get('protocol') : f.get('poolName') || undefined,
                 quantity: Number(f.get('quantity')),
                 price: Number(f.get('price')),
                 protocol: f.get('protocol') || undefined,
@@ -664,6 +665,23 @@ function Manual({ a, p }: { a: Account; p?: Position }) {
                   />
                 </label>
               )}
+            </div>
+          )}
+          {kind === 'defi' && (
+            <div className="fields">
+              <label>
+                Vault or pool name · optional
+                <input
+                  name="poolName"
+                  maxLength={100}
+                  defaultValue={p?.poolName}
+                  placeholder="e.g. USDC Prime"
+                />
+              </label>
+              <label>
+                Total earned (tokens) · optional
+                <input name="earned" type="number" min="0" step="any" defaultValue={p?.earned} />
+              </label>
             </div>
           )}
           <div className="fields">
@@ -1312,86 +1330,112 @@ function Content({ m }: { m: Modal }) {
       const earn = isKrakenEarn(p)
       const pool = p.poolName ?? (earn ? krakenEarnProduct(p.id) : undefined)
       const rate = stakingRate(p)
-      const entry = p.liquidStaking && entrySummary([p])
+      const entry = (p.liquidStaking || p.defiToken) && entrySummary([p])
+      const vault = isVault(p)
+      const details = positionKind(p) === 'staking' || vault || p.earned != null
+      const { yearly } = yieldStats([p])
       return (
         <div className="options">
           <div className="identity">
-            <Logo id={p.protocol || p.symbol} fallback={p.symbol} />
+            <Logo id={p.protocol ? providerIcon(p.protocol) : p.symbol} fallback={p.symbol} />
             <div>
               <h3>{p.symbol}</h3>
-              <small>{earn ? 'Kraken Earn' : [p.category, p.chain].filter(Boolean).join(' · ')}</small>
+              <small>
+                {earn ? 'Kraken Earn' : [p.protocol, p.category, p.chain].filter(Boolean).join(' · ')}
+              </small>
             </div>
           </div>
           <h2>{hidden ? '••••' : money(p.price == null ? null : value(p))}</h2>
-          {!earn && (
+          {!earn && !vault && (
             <p>
-              {p.name}{' '}
-              {p.apy != null && positionKind(p) !== 'staking' ? ' · ' + p.apy.toFixed(2) + '% APY' : ''}
+              {p.name} {p.apy != null && !details ? ' · ' + p.apy.toFixed(2) + '% APY' : ''}
             </p>
           )}
-          {positionKind(p) === 'staking' && (
+          {vault && (
+            <div>
+              <small>Vault</small>
+              <b>{pool || p.name}</b>
+              {p.vaultId && <code>{p.vaultId}</code>}
+            </div>
+          )}
+          {p.underlying && (
+            <div>
+              <small>Redeemable balance</small>
+              <b>
+                {hidden ? '••••' : quantity(p.quantity * p.underlying.perShare)} {p.underlying.symbol}
+              </b>
+              <small>
+                1 {p.symbol} = {quantity(p.underlying.perShare)} {p.underlying.symbol}
+              </small>
+            </div>
+          )}
+          {(p.liquidStaking || p.defiToken) && (
             <>
-              {(pool || p.validator) && (
+              {p.liquidStaking && (
+                <small>
+                  Valued at the liquid staking token’s market price. Rewards may be reflected in the token
+                  price or balance.
+                </small>
+              )}
+              {entry && !hidden && (
+                <div className="stake-detail">
+                  <div>
+                    <small>{entry.manual ? 'Manual entry' : 'Average entry'}</small>
+                    <b>{money(entry.average)}</b>
+                  </div>
+                  <div>
+                    <small>Unrealized P&L</small>
+                    <b>{entry.percent == null ? '—' : entry.percent.toFixed(2) + '%'}</b>
+                  </div>
+                </div>
+              )}
+              <EntryEditor key={holdingKey(p)} id={holdingKey(p)} positions={[p]} />
+            </>
+          )}
+          {details && (
+            <>
+              {positionKind(p) === 'staking' && (pool || p.validator) && (
                 <div>
                   <small>{earn ? 'Earn strategy' : 'Staking pool or validator'}</small>
                   <b>{pool ?? 'Name unavailable'}</b>
                   {p.validator && <code>{p.validator}</code>}
                 </div>
               )}
-              {p.liquidStaking && (
-                <>
-                  <small>
-                    Valued at the liquid staking token’s market price. Rewards may be reflected in the token
-                    price or balance.
-                  </small>
-                  {entry && !hidden && (
-                    <div className="stake-detail">
-                      <div>
-                        <small>{entry.manual ? 'Manual entry' : 'Average entry'}</small>
-                        <b>{money(entry.average)}</b>
-                      </div>
-                      <div>
-                        <small>Unrealized P&L</small>
-                        <b>{entry.percent == null ? '—' : entry.percent.toFixed(2) + '%'}</b>
-                      </div>
-                    </div>
-                  )}
-                  <EntryEditor key={holdingKey(p)} id={holdingKey(p)} positions={[p]} />
-                </>
-              )}
               <div className="stake-detail">
                 <div>
                   <small>Total earned</small>
-                  <b>{hidden ? '••••' : p.earned == null ? '—' : quantity(p.earned) + ' ' + p.symbol}</b>
+                  <Earned p={p} hidden={hidden} />
                 </div>
                 <div>
                   <small>{rate.label}</small>
                   <b>{rate.value ?? '—'}</b>
+                  {yearly != null && <small>{hidden ? '••••' : money(yearly)} / year est.</small>}
                 </div>
               </div>
               {p.pending != null && (
                 <p>Unclaimed rewards · {hidden ? '••••' : quantity(p.pending) + ' ' + p.symbol}</p>
               )}
               <small>
-                {p.earnedSource === 'tracked'
-                  ? 'Includes observed rewards only. Claims and skipped epochs between syncs may be missing.'
-                  : p.earnedSource === 'estimated'
-                    ? 'Estimated from current pool balances minus net deposits. Incomplete history or transfers can affect earnings.'
-                    : p.earnedSource === 'manual'
-                      ? 'Manually entered earnings.'
-                      : p.earned == null
-                        ? 'Reward history unavailable for this position.'
-                        : earn
-                          ? 'Kraken reports these rewards for this strategy. They are already reflected in your balances when credited.'
-                          : 'Earnings reported by the provider.'}
+                {p.earnedNote ??
+                  (p.earnedSource === 'tracked'
+                    ? 'Includes observed rewards only. Claims and skipped epochs between syncs may be missing.'
+                    : p.earnedSource === 'estimated'
+                      ? 'Estimated from current pool balances minus net deposits. Incomplete history or transfers can affect earnings.'
+                      : p.earnedSource === 'manual'
+                        ? 'Manually entered earnings.'
+                        : p.earned == null
+                          ? 'Reward history unavailable for this position.'
+                          : earn
+                            ? 'Kraken reports these rewards for this strategy. They are already reflected in your balances when credited.'
+                            : 'Earnings reported by the provider.')}
               </small>
-              {p.aprEstimate && (
+              {earn && p.aprEstimate && (
                 <small>Kraken estimates this annual rate before compounding. The rate can change.</small>
               )}
               {p.apySource && <small>{p.apySource}.</small>}
             </>
           )}
-          {!p.aggregate && (p.coinId || positionKind(p) === 'staking') && (
+          {!p.aggregate && (p.coinId || details) && (
             <p>
               {hidden ? '••••' : quantity(p.quantity)} {p.symbol}
             </p>

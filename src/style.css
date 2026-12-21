@@ -228,6 +228,10 @@ svg {
   outline: 1px solid #ffffff10;
   outline-offset: -1px;
 }
+.logo[src$='/coins/kmno.png'] {
+  background: #dcf8ff;
+  padding: 3px;
+}
 .logo.letter,
 .key-icon {
   background: #222839;
@@ -1212,13 +1216,102 @@ tbody tr:hover,
   border: 1px solid #203638;
   border-radius: 11px;
 }
-.defi-total span {
+.defi-total small {
   color: #b7c7c9;
-  font-size: 13px;
+  font-size: 12px;
 }
 .defi-total strong {
   font-size: 17px;
   letter-spacing: -0.35px;
+}
+.defi-total,
+.balance-yield {
+  display: flex;
+  align-items: center;
+  gap: 10px 20px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.balance-yield {
+  justify-content: space-between;
+  margin-block: 5px 10px;
+}
+.balance-yield .big-number {
+  margin: 0;
+}
+.balance:has(.balance-yield) .period-delta {
+  top: calc(var(--pad) + 110px);
+}
+.yield-metrics {
+  display: flex;
+  gap: clamp(14px, 2vw, 32px);
+  text-align: right;
+}
+.yield-metrics strong {
+  font-size: 16px;
+  font-weight: 580;
+  color: var(--mint);
+}
+.yield-metrics small,
+.defi-total small {
+  margin-bottom: 3px;
+}
+.yield-note {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  cursor: help;
+}
+.yield-note [role='tooltip'] {
+  position: absolute;
+  display: none;
+  right: -7px;
+  top: 19px;
+  z-index: 8;
+  width: min(250px, 74vw);
+  padding: 12px;
+  border: 1px solid var(--edge);
+  color: #dbe0e8;
+  border-radius: 9px;
+  background: #222933;
+  box-shadow: 0 8px 30px #0005;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+}
+.yield-note:is(:hover, :focus) [role='tooltip'] {
+  display: block;
+}
+.vault-total {
+  background: #171e27;
+  border-color: #2b3542;
+}
+.yield-row.compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.yield-row.compact .stake-earned {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 6px;
+  font-size: 12px;
+  padding-left: 45px;
+  text-align: left;
+  white-space: normal;
+}
+.yield-row.compact .stake-earned small {
+  margin: 0;
+}
+.stake-detail .earned-usd,
+.stake-earned .earned-usd {
+  margin: 3px 0 0;
+  color: #bac8d7;
+}
+.stake-detail b.down {
+  color: var(--red);
 }
 .position-row {
   padding: 14px var(--pad);
@@ -1245,14 +1338,14 @@ tbody tr:hover,
   background: linear-gradient(100deg, #22223c, #191e2d);
   border-color: #33334c;
 }
-.stake:not(.compact) {
+.yield-row:not(.compact) {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.15fr) minmax(103px, 0.7fr) 16px;
   gap: 18px;
   padding-block: 19px;
 }
-.stake:not(.compact) .identity small,
-.stake:not(.compact) .right {
+.yield-row:not(.compact) .identity small,
+.yield-row:not(.compact) .right {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1282,6 +1375,15 @@ tbody tr:hover,
 .pair-icons {
   display: flex;
   flex-shrink: 0;
+  position: relative;
+}
+.provider-badge {
+  display: flex;
+  position: absolute;
+  right: -3px;
+  bottom: -5px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--panel);
 }
 .pair-icons .logo + .logo {
   margin-left: -10px;
@@ -1295,7 +1397,7 @@ tbody tr:hover,
   margin-left: auto;
 }
 .pool-toggle svg,
-.stake > svg {
+.yield-row > svg {
   color: var(--muted);
   transition: transform 0.22s;
 }
@@ -1324,7 +1426,7 @@ tbody tr:hover,
   font-weight: 450;
 }
 @media (max-width: 680px) {
-  .stake:not(.compact) {
+  .yield-row:not(.compact) {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
     gap: 14px 8px;
     padding-block: 16px;
@@ -1332,7 +1434,7 @@ tbody tr:hover,
   .stake-earned {
     text-align: left;
   }
-  .stake > svg {
+  .yield-row > svg {
     display: none;
   }
 }
@@ -2058,6 +2160,33 @@ code {
     left: var(--pad);
     justify-content: space-between;
     padding: 3px;
+  }
+  .balance:has(.balance-yield) {
+    height: calc(var(--hero) + 53px);
+  }
+  .balance:has(.balance-yield) .periods {
+    top: 185px;
+  }
+  .balance-yield {
+    gap: 6px;
+    margin-block: 7px 10px;
+  }
+  .balance-yield .yield-metrics {
+    width: 100%;
+    text-align: left;
+    gap: 30px;
+  }
+  .balance-yield .yield-note [role='tooltip'] {
+    left: -145px;
+  }
+  .defi-total {
+    gap: 8px;
+  }
+  .defi-total strong {
+    font-size: 15px;
+  }
+  .defi-total small {
+    font-size: 11px;
   }
   .periods button {
     height: 27px;

@@ -159,6 +159,7 @@ try {
   await shot('nfts')
   await visit('defi')
   await page.locator('.pool-toggle').click()
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
   await shot('defi', null, { fullPage: true })
   await visit('staking')
   await shot('staking', null, { fullPage: true })

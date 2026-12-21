@@ -6,6 +6,15 @@ import { checked } from './health.ts'
 import { solanaYield, solanaNames } from './yields.ts'
 import { combinePools, depositDetails, pair, poolValue, type Leg } from './pools.ts'
 import { liquidContracts } from './liquid.ts'
+import {
+  indexedReceipt,
+  isVote,
+  jupiterStake,
+  jupiterVaults,
+  orcaStaking,
+  solPoolRates,
+} from './solana-protocols.ts'
+import { enrichKamino } from './vaults.ts'
 import { contracts, mints, stocks, stockLogo } from './tokens.ts'
 import {
   network,
@@ -464,7 +473,13 @@ export async function vybe(address: string, key: string) {
   return ps
 }
 
-async function solana(address: string, keys: Keys, warnings: string[], previous: Position[]) {
+async function solana(
+  address: string,
+  keys: Keys,
+  warnings: string[],
+  previous: Position[],
+  cache: MarketCache = new Map(),
+) {
   const urls = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com']
   const helius = keys.Helius && 'https://mainnet.helius-rpc.com/?api-key=' + enc(keys.Helius.key)
   if (helius) urls.unshift(helius)
@@ -478,7 +493,14 @@ async function solana(address: string, keys: Keys, warnings: string[], previous:
       return rows
     }),
   )
-  const positions = await resolveSolanaMints(balances, urls, warnings)
+  const positions: Position[] = []
+  // Multiple SPL accounts can hold shares in the same vault. Its earnings are wallet-wide.
+  for (const p of await resolveSolanaMints(balances, urls, warnings)) {
+    classify(p)
+    const first = (p.defiToken || p.liquidStaking) && positions.find((t) => t.contract === p.contract)
+    if (first) first.quantity += p.quantity
+    else positions.push(p)
+  }
   let indexed: Position[] | undefined
   if (keys.Vybe)
     try {
@@ -526,15 +548,49 @@ async function solana(address: string, keys: Keys, warnings: string[], previous:
       positions.push(...previous.filter((p) => !p.manual && p.protocol === 'Solana'))
     warnings.push('Stake accounts unavailable. Any previous stake balances are stale.')
   }
-  if (indexed) return [...positions, ...indexed]
-  try {
-    const k = await kamino(address, warnings)
-    return [...positions.filter((p) => !p.contract || !k.receipts.has(p.contract)), ...k.positions]
-  } catch {
-    positions.push(...previous.filter((p) => !p.manual && p.protocol === 'Kamino'))
-    warnings.push('Kamino unavailable. Any previous Kamino balances are stale.')
+  const [vote] = await Promise.all([
+    jupiterStake(address, urls).catch(() => null),
+    jupiterVaults(positions, address, keys, previous, cache, warnings),
+    orcaStaking(positions, previous, urls, cache),
+    solPoolRates(positions, previous, urls),
+  ])
+  if (vote) {
+    if (vote.length) indexed = indexed?.filter((p) => !isVote(p))
+    positions.push(...vote)
+  } else if (!indexed?.some(isVote)) {
+    positions.push(...previous.filter((p) => !p.manual && isVote(p)))
+    warnings.push('Jupiter DAO stake unavailable. Any saved balance is stale.')
   }
-  return positions
+  // Prefer the exact receipt over a second, aggregate copy of the same deposit.
+  indexed = indexed?.filter((p) => !positions.some((t) => indexedReceipt(p, t)))
+  if (indexed && !indexed.some((p) => /kamino/i.test(p.protocol ?? ''))) return [...positions, ...indexed]
+  try {
+    const k = await kamino(address, warnings, cache, previous)
+    const other =
+      indexed?.filter(
+        (p) =>
+          !(
+            /kamino/i.test(p.protocol ?? '') &&
+            k.positions.some(
+              (t) =>
+                t.category === p.category ||
+                (t.category === 'Vault' && /vault|earn/i.test((p.category ?? '') + ' ' + p.protocol)) ||
+                (t.symbol === p.symbol &&
+                  t.category === 'Lending' &&
+                  /lend|supply|borrow/i.test(p.category ?? '')),
+            )
+          ),
+      ) ?? []
+    return [...positions.filter((p) => !p.contract || !k.receipts.has(p.contract)), ...k.positions, ...other]
+  } catch {
+    if (indexed) return [...positions, ...indexed]
+    const saved = previous.filter((p) => !p.manual && p.protocol === 'Kamino')
+    warnings.push('Kamino unavailable. Any previous Kamino balances are stale.')
+    return [
+      ...positions.filter((p) => !p.contract || !saved.some((s) => s.receiptMint === p.contract)),
+      ...saved,
+    ]
+  }
 }
 
 export async function wallet(
@@ -546,7 +602,7 @@ export async function wallet(
 ) {
   const n = network(a.network)!
   if (n.evm) return evm(n, a.address!, keys, warnings, a.positions, cache)
-  if (n.id === 'solana') return solana(a.address!, keys, warnings, a.positions ?? [])
+  if (n.id === 'solana') return solana(a.address!, keys, warnings, a.positions ?? [], cache)
   // Older workspaces can contain unnormalized stake hashes or NEAR public keys.
   const address = ['cardano', 'injective', 'near'].includes(n.id)
     ? normalizeAddress(n.id, a.address!)
@@ -556,7 +612,12 @@ export async function wallet(
 
 // The Kamino portfolio endpoint reports net USD value after borrowing.
 // One record per position keeps collateral and debt from being counted twice.
-export async function kamino(address: string, warnings: string[]) {
+export async function kamino(
+  address: string,
+  warnings: string[],
+  cache: MarketCache = new Map(),
+  previous: Position[] = [],
+) {
   const r = await request('https://api.kamino.finance/portfolio/' + enc(address))
   if (!r.sections || !Array.isArray(r.lending)) throw new ProviderError('Incomplete Kamino response.')
   const positions: Position[] = [],
@@ -575,7 +636,8 @@ export async function kamino(address: string, warnings: string[]) {
     if (r.sections[key]?.errors?.length) warnings.push('Some Kamino ' + category + ' data is unavailable.')
     for (const p of r[key] ?? []) {
       if (p.invalid) continue
-      if (p.shareMint) receipts.add(p.shareMint)
+      const receiptMint = p.shareMint || p.sharesMint
+      if (receiptMint) receipts.add(receiptMint)
       const usd = p.netValue ?? p.value
       const tokens = [
         ...new Set(
@@ -592,14 +654,30 @@ export async function kamino(address: string, warnings: string[]) {
         name: p.name || p.vaultName || symbol,
         symbol,
         protocol: 'Kamino',
+        poolName: p.vaultName || p.name || p.marketName,
+        vaultId: key === 'earn' || key === 'privateCredit' ? p.vault : undefined,
+        vaultShares: Number(p.shares) > 0 ? num(p.shares) : undefined,
+        receiptMint,
         category,
         price: usd == null ? null : num(usd) / quantity,
         aggregate: !(Number(p.amount) > 0),
         quantity,
-        apy: p.netApy == null ? undefined : num(p.netApy) * 100,
+        apy: (p.netApy ?? p.apy) == null ? undefined : num(p.netApy ?? p.apy) * 100,
       })
     }
   }
+  const vaults = positions.filter((p) => p.vaultId)
+  await workers(vaults.slice(0, 24), (p) =>
+    enrichKamino(
+      p,
+      address,
+      cache,
+      previous.find((old) => old.id === p.id),
+    ),
+  )
+  for (const p of vaults) if (p.receiptMint) receipts.add(p.receiptMint)
+  if (vaults.some((p) => p.apy == null || !p.receiptMint))
+    warnings.push('Some Kamino vault rates or share details are unavailable.')
   return { positions, receipts }
 }
 

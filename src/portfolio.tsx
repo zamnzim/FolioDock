@@ -40,10 +40,11 @@ import {
   coverage,
   explorerUrl,
 } from '../shared/model.ts'
-import { Logo, AssetLogo, SourceLogo } from './icons.tsx'
+import { Logo, AssetLogo, SourceLogo, providerIcon } from './icons.tsx'
 import { filterAccounts, filterHistory } from './networks.ts'
 import { locationOf } from '../shared/locations.ts'
-import { assets, money, quantity, ago, stakingRate } from './format.ts'
+import { assets, money, quantity, ago, stakingRate, isVault } from './format.ts'
+import { Earned, YieldMetrics } from './yield.tsx'
 import { Allocation, Balance, Quote, Change, Sparkline } from './charts.tsx'
 import { useUI } from './context.ts'
 
@@ -380,6 +381,11 @@ function PoolRow({ p, a }: { p: Position; a: Account }) {
             {deposits.slice(0, 2).map((t, i) => (
               <Logo key={i} id={t.symbol} size={27} />
             ))}
+            {p.protocol && (
+              <span className="provider-badge">
+                <Logo id={providerIcon(p.protocol)} size={17} />
+              </span>
+            )}
           </span>
           <span>
             <b>{p.symbol}</b>
@@ -428,11 +434,11 @@ function PoolRow({ p, a }: { p: Position; a: Account }) {
     </div>
   )
 }
-function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }) {
+function YieldRow({ p, a, short }: { p: Position; a: Account; short: boolean }) {
   const { open, hidden } = useUI()
   const rate = stakingRate(p)
   const earn = isKrakenEarn(p)
-  const earned = p.earned == null ? '—' : hidden ? '••••' : quantity(p.earned) + ' ' + p.symbol
+  const vault = isVault(p)
   const source =
     p.earnedSource === 'estimated'
       ? 'Estimated'
@@ -452,23 +458,32 @@ function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }
         : undefined)
   return (
     <button
-      className={'position-row stake' + (short ? ' compact' : '')}
+      className={'position-row yield-row ' + (vault ? 'vault' : 'stake') + (short ? ' compact' : '')}
       onClick={() => open({ kind: 'position', account: a, position: p })}
     >
       <span className="identity">
-        <SourceLogo id={p.symbol} logo={p.logo} locations={[locationOf(a, p)]} size={34} />
+        <SourceLogo
+          id={vault && p.protocol ? providerIcon(p.protocol) : p.symbol}
+          fallback={p.symbol}
+          logo={p.logo}
+          locations={[locationOf(a, p)]}
+          size={34}
+        />
         <span>
           <b>
             {p.symbol} ·{' '}
-            {earn
-              ? 'Kraken Earn'
-              : p.category === 'Staking'
-                ? label === p.symbol
-                  ? 'Staked'
-                  : label
-                : p.category || label}
+            {vault
+              ? p.protocol
+              : earn
+                ? 'Kraken Earn'
+                : p.category === 'Staking'
+                  ? label === p.symbol
+                    ? 'Staked'
+                    : label
+                  : p.category || label}
           </b>
           <small title={validator}>
+            {vault && 'Vault · '}
             {validator ? validator + ' · ' : ''}
             {a.name}
           </small>
@@ -486,12 +501,14 @@ function StakingRow({ p, a, short }: { p: Position; a: Account; short: boolean }
                 : quantity(p.quantity) + ' ' + p.symbol}
         </small>
       </span>
+      {(!short || vault || p.earned != null) && (
+        <span className="right stake-earned">
+          <small>Total earned{source ? ' · ' + source : ''}</small>
+          <Earned p={p} hidden={hidden} />
+        </span>
+      )}
       {!short && (
         <>
-          <span className="right stake-earned">
-            <small>Total earned{source ? ' · ' + source : ''}</small>
-            <b className={p.earned != null ? 'up' : ''}>{earned}</b>
-          </span>
           <span className="right stake-apy">
             <small>{rate.label}</small>
             <b>{rate.value ?? '—'}</b>
@@ -508,11 +525,17 @@ function PositionRow({ p, a }: { p: Position; a: Account }) {
   return (
     <button className="position-row" onClick={() => open({ kind: 'position', account: a, position: p })}>
       <div className="identity">
-        <SourceLogo id={p.protocol!} fallback={p.symbol} locations={[locationOf(a, p)]} size={34} />
+        <SourceLogo
+          id={providerIcon(p.protocol!)}
+          fallback={p.symbol}
+          locations={[locationOf(a, p)]}
+          size={34}
+        />
         <div>
           <b>{p.protocol}</b>
           <small>
-            {p.category || 'DeFi'} · {p.coinId && !hidden ? quantity(p.quantity) + ' ' : ''}
+            {p.poolName && p.poolName !== p.protocol ? p.poolName : p.category || 'DeFi'} ·{' '}
+            {p.coinId && !hidden ? quantity(p.quantity) + ' ' : ''}
             {p.symbol}
           </small>
         </div>
@@ -541,6 +564,13 @@ function Positions({
   const positions = accounts
     .flatMap((a) => a.positions.filter((p) => positionKind(p) === section).map((p) => ({ p, a })))
     .sort((x, y) => value(y.p) - value(x.p))
+  const all = positions.map((e) => e.p)
+  const vaults = all.filter(isVault)
+  const visible = short ? positions.slice(0, staking ? 2 : 3) : positions
+  // Keep one vault and its earnings visible even when larger loans fill the preview.
+  if (short && vaults.length && !visible.some((row) => isVault(row.p))) {
+    visible[visible.length - 1] = positions.find((row) => row.p === vaults[0])!
+  }
   return (
     <section className={'panel list-panel ' + section + '-list'}>
       <div className="row-between panel-head">
@@ -559,14 +589,26 @@ function Positions({
       </div>
       {!!positions.length && (
         <div className="defi-total">
-          <span>{staking ? 'Staking value' : 'Net value'}</span>
-          <strong>{hidden ? '••••' : money(sum(positions.map((e) => e.p)))}</strong>
+          <div>
+            <small>{staking ? 'Staking value' : 'Net value'}</small>
+            <strong>{hidden ? '••••' : money(sum(all))}</strong>
+          </div>
+          <YieldMetrics positions={all} hidden={hidden} />
+        </div>
+      )}
+      {!!vaults.length && vaults.length < all.length && (
+        <div className="defi-total vault-total">
+          <div>
+            <small>In vaults</small>
+            <strong>{hidden ? '••••' : money(sum(vaults))}</strong>
+          </div>
+          <YieldMetrics positions={vaults} hidden={hidden} />
         </div>
       )}
       <div className="positions">
-        {(short ? positions.slice(0, staking ? 2 : 3) : positions).map(({ a, p }) => {
+        {visible.map(({ a, p }) => {
           const key = a.id + ':' + p.id
-          if (staking) return <StakingRow key={key} p={p} a={a} short={short} />
+          if (staking || isVault(p)) return <YieldRow key={key} p={p} a={a} short={short} />
           if (p.pool) return <PoolRow key={key} p={p} a={a} />
           return <PositionRow a={a} p={p} key={key} />
         })}

@@ -20,6 +20,8 @@ function localIcons(): Plugin {
     if (name.endsWith('.svg')) add('coin', name.slice(0, -4), readFileSync(dir + name, 'utf8'))
   for (const [key, icon] of Object.entries(svgs.tokens.background)) add('coin', key, icon.default)
   for (const [key, icon] of Object.entries(svgs.networks.background)) add('chain', key, icon.default)
+  for (const key of ['coinbase', 'kraken'] as const)
+    add('exchange', key, svgs.exchanges.background[key].default)
   for (const name of readdirSync('public/coins'))
     if (name.endsWith('.png')) paths['coin/' + name.slice(0, -4)] = '/coins/' + name
   return {

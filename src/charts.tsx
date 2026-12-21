@@ -1,4 +1,5 @@
 import { TradeChart } from './performance.tsx'
+import { YieldMetrics } from './yield.tsx'
 import { locationOf } from '../shared/locations.ts'
 import { useEffect, useRef, useId, useState, type CSSProperties } from 'react'
 import {
@@ -403,15 +404,18 @@ export function Balance({
           ))}
         </div>
       </div>
-      <div className="big-number" ref={totalRef}>
-        {hidden ? (
-          '••••••'
-        ) : (
-          <>
-            {dollars}
-            <span>.{cents}</span>
-          </>
-        )}
+      <div className={section ? 'balance-yield' : undefined}>
+        <div className="big-number" ref={totalRef}>
+          {hidden ? (
+            '••••••'
+          ) : (
+            <>
+              {dollars}
+              <span>.{cents}</span>
+            </>
+          )}
+        </div>
+        {section && <YieldMetrics positions={ps} hidden={hidden} />}
       </div>
       <div className="summary">
         {covered > 0 ? (

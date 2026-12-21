@@ -1,5 +1,57 @@
 import { type Position, day } from '../shared/model.ts'
 import { firstAvailable, num, request, rpc } from './providers.ts'
+import { cachedFeed, type MarketCache } from './market-cache.ts'
+import yieldPools from './liquid-yields.json' with { type: 'json' }
+import { report } from './health.ts'
+
+// Pool UUIDs from yields.llama.fi/pools, limited to each issuer's staking product.
+// The same collateral can appear in many unrelated lending and liquidity pools.
+const pools = new Map(Object.entries(yieldPools))
+pools.set('WSTETH', yieldPools.STETH)
+pools.set('EETH', yieldPools.WEETH)
+pools.set('WSTHYPE', yieldPools.STHYPE)
+pools.set('WRSETH', yieldPools.RSETH)
+export async function liquidYields(positions: Position[], cache: MarketCache = new Map()) {
+  const groups = new Map<string, Position[]>()
+  for (const p of positions) {
+    if (!p.liquidStaking || p.apy != null || p.aprEstimate || p.manual) continue
+    const pool = pools.get(p.symbol.toUpperCase())
+    if (!pool) continue
+    if (!groups.has(pool)) groups.set(pool, [])
+    groups.get(pool)!.push(p)
+  }
+  const work = [...groups]
+  await Promise.all(
+    Array.from({ length: Math.min(3, work.length) }, async () => {
+      for (let next = work.pop(); next; next = work.pop()) {
+        const [pool, ps] = next
+        const apy = await cachedFeed(
+          cache,
+          'lst-apy:' + pool,
+          async () => {
+            const response = await request('https://yields.llama.fi/chart/' + pool, {
+              signal: AbortSignal.timeout(5500),
+            })
+            const point = response.data.at(-1)
+            const age = Date.now() - Date.parse(point?.timestamp)
+            const rate = num(point?.apy)
+            if (!(age >= -day && age <= 7 * day) || rate < -100 || rate > 1000) {
+              report('DefiLlama yields', 'Invalid or stale staking rate')
+              return null
+            }
+            return rate
+          },
+          60 * 60_000,
+        ).catch(() => null)
+        if (apy != null)
+          for (const p of ps) {
+            p.apy = apy
+            p.apySource = 'DefiLlama estimate for the underlying staking pool'
+          }
+      }
+    }),
+  )
+}
 
 // Cosmos REST returns outstanding rewards, not a full account statement.
 // Start with outstanding rewards and count increases only. A lower pending

@@ -191,7 +191,9 @@ async function jupiter(
     }
     if (quotesOnly) continue
     const missing = batch.filter(
-      (mint) => !holdings.has(mint) && sol.some((p) => p.contract === mint && !p.coinId && !p.liquidStaking),
+      (mint) =>
+        !holdings.has(mint) &&
+        sol.some((p) => p.contract === mint && !p.coinId && !p.liquidStaking && !p.defiToken),
     )
     if (!missing.length) continue
     const rows = await read('tokens/v2/search?query=' + missing.join(','))
@@ -530,6 +532,15 @@ export async function prices(
   const conversions = new Map<string, Position>()
   for (const p of positions)
     if (p.floor && !p.manual) conversions.set(p.floor.symbol, coin(p.floor.symbol, 1, 'Reference'))
+  for (const p of positions) {
+    if (!p.liquidStaking || !p.underlying || p.manual) continue
+    const { symbol } = p.underlying
+    if (symbol === 'SOL' || symbol === 'ORCA') {
+      const ref = coin(symbol, 1, 'Reference')
+      if (symbol === 'ORCA') ref.coinId = 'orca'
+      conversions.set(symbol, ref)
+    }
+  }
   const ps = [...positions, ...conversions.values()].filter(
     (p) =>
       !p.manual &&
@@ -677,6 +688,19 @@ export async function prices(
         p.priceSource = p.floor.source + ' collection floor'
       }
     }
+  // Value rewards in the token received on redemption. Preserve a direct
+  // share quote if one exists, otherwise value the redeemable balance.
+  for (const p of positions) {
+    if (!p.liquidStaking || !p.underlying || p.manual) continue
+    const ref = conversions.get(p.underlying.symbol)
+    if (ref?.price != null && ref.price > 0) {
+      p.underlying.price = ref.price
+      if (p.price == null) {
+        p.price = ref.price * p.underlying.perShare
+        p.priceSource = p.underlying.symbol + ' redemption value'
+      }
+    }
+  }
   // A share quote can't value a raw Token-2022 amount without its multiplier.
   for (const p of ps)
     if (p.rawQuantity != null && p.priceSource) {

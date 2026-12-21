@@ -112,8 +112,7 @@ export async function tokenChanges(
     (p) =>
       !p.manual &&
       (!p.assetClass || p.assetClass === 'token' || (!!p.xStockMint && !isStockReference(p))) &&
-      !p.protocol &&
-      (positionKind(p) === 'asset' || !!p.liquidStaking) &&
+      ((!p.protocol && (positionKind(p) === 'asset' || !!p.liquidStaking)) || !!p.defiToken) &&
       p.price != null &&
       valid(p.price) &&
       p.quantity !== 0,

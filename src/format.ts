@@ -6,6 +6,7 @@ import {
   priceKey,
   positionKind,
   holdingKey,
+  value,
   day,
   sum,
   type Account,
@@ -26,7 +27,7 @@ export function money(x: number | null | undefined, compact = false) {
 export const quantity = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 8 })
 export const percent = (x: number, digits = 2) => Math.abs(x).toFixed(digits) + '%'
 export function stakingRate(p: Position) {
-  if (isKrakenEarn(p)) {
+  if (isKrakenEarn(p) || p.aprEstimate) {
     const range = p.aprEstimate
     const rate =
       range &&
@@ -37,6 +38,50 @@ export function stakingRate(p: Position) {
     label: p.apySource ? 'Est. APY' : 'APY',
     value: p.apy == null ? undefined : p.apy.toFixed(2) + '%',
     unit: 'APY',
+  }
+}
+export function isVault(p: Position) {
+  return (
+    positionKind(p) === 'defi' &&
+    !p.pool &&
+    (!!p.vaultId ||
+      /vault|earn|private credit/i.test(p.category ?? '') ||
+      (!!p.manual && (!!p.poolName || p.earned != null)))
+  )
+}
+
+export function earnedValue(p: Position) {
+  if (p.earned == null) return
+  const price = p.underlying?.price ?? (p.price == null ? undefined : p.price / (p.underlying?.perShare ?? 1))
+  const usd = price == null || p.aggregate ? undefined : p.earned * price
+  const tokens =
+    p.earned.toLocaleString('en-US', { maximumFractionDigits: 9 }) + ' ' + (p.underlying?.symbol ?? p.symbol)
+  return { tokens, usd }
+}
+
+export function yieldStats(positions: Position[]) {
+  let principal = 0,
+    apyIncome = 0,
+    aprIncome = 0,
+    aprCount = 0,
+    covered = 0
+  for (const p of positions) {
+    const balance = value(p)
+    if (!Number.isFinite(balance) || balance <= 0 || p.partialPool) continue
+    if (p.apy != null && Number.isFinite(p.apy)) {
+      apyIncome += (balance * p.apy) / 100
+      principal += balance
+    } else if (p.aprEstimate && Number.isFinite(p.aprEstimate.low + p.aprEstimate.high)) {
+      aprIncome += (balance * (p.aprEstimate.low + p.aprEstimate.high)) / 200
+      aprCount++
+    } else continue
+    covered++
+  }
+  return {
+    apy: principal > 0 ? (100 * apyIncome) / principal : undefined,
+    yearly: covered ? apyIncome + aprIncome : undefined,
+    covered,
+    aprCount,
   }
 }
 export function ago(at?: number) {

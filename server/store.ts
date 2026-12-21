@@ -47,6 +47,7 @@ import { nftLogo } from './artwork.ts'
 import { monitor, checked } from './health.ts'
 import type { Health, Position } from '../shared/model.ts'
 import { supplement, classify } from './extra.ts'
+import { liquidYields } from './yields.ts'
 import { wallet } from './wallets.ts'
 
 export type State = {
@@ -354,14 +355,11 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache, histor
     }
   }
   for (const a of fresh) for (const p of a.positions) classify(p)
-  await prices(
-    [...fresh].flatMap((a) => a.positions),
-    s.keys,
-    cache,
-    false,
-    s.history,
-    s.primaryPriceSource,
-  )
+  const synced = [...fresh].flatMap((a) => a.positions)
+  await Promise.all([
+    liquidYields(synced, cache),
+    prices(synced, s.keys, cache, false, s.history, s.primaryPriceSource),
+  ])
   for (const a of fresh) {
     const old = new Map(previous.get(a.id)?.map((p) => [p.id, p]))
     let stale = 0
@@ -380,7 +378,7 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache, histor
         p.price === null &&
         p.assetClass !== 'nft' &&
         p.rawQuantity == null &&
-        (!p.protocol || p.coinId) &&
+        (!p.protocol || p.coinId || p.defiToken) &&
         saved?.price != null &&
         assetKey(saved) === assetKey(p)
       ) {
@@ -406,7 +404,7 @@ async function syncAccounts(s: State, only?: string, cache?: MarketCache, histor
       const before = yesterday?.prices[priceKey(p)]
       if (
         !isStockReference(p) &&
-        !p.protocol &&
+        (!p.protocol || p.defiToken) &&
         !p.manual &&
         p.price != null &&
         p.change == null &&

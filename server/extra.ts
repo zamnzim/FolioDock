@@ -1,4 +1,5 @@
 import { classifyLiquid } from './liquid.ts'
+import { classifyJupiter } from './solana-protocols.ts'
 import { network, networks, publicEvm, type Account, type Position } from '../shared/model.ts'
 import { type Key, type Keys, request, coin, num, rpc, firstAvailable, ProviderError } from './providers.ts'
 import { checked, report } from './health.ts'
@@ -9,6 +10,7 @@ import emoney from './monerium.json' with { type: 'json' }
 
 export { chainId }
 export function classify(p: Position) {
+  classifyJupiter(p)
   classifyLiquid(p)
   if (p.manual || p.protocol || p.assetClass === 'nft') return
   const mint = stockMint(p)

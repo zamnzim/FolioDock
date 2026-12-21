@@ -1,0 +1,10 @@
+{
+  "7GxATsNMnaC88vdwd2t3mwrFuQwwGvmYPrUQ4D6FotXk": {"ticker":"JUICED","asset":"JupUSD","mint":"JuprjznTrTSp2UFa3ZBUFgwdAmtZCq4MQCwysN55USD","decimals":6},
+  "9BEcn9aPEmhSPbPQeFGjidRiEKki46fVQDyPpSQXPA2D": {"ticker":"jlUSDC","asset":"USDC","mint":"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v","decimals":6},
+  "2uQsyo1fXXQkDtcpXnLofWy88PxcvnfH2L8FPSE62FVU": {"ticker":"jlWSOL","asset":"WSOL","mint":"So11111111111111111111111111111111111111112","decimals":9},
+  "Cmn4v2wipYV41dkakDvCgFJpxhtaaKt11NyWV8pjSE8A": {"ticker":"jlUSDT","asset":"USDT","mint":"Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB","decimals":6},
+  "GcV9tEj62VncGithz4o4N9x6HWXARxuRgEAYk9zahNA8": {"ticker":"jlEURC","asset":"EURC","mint":"HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr","decimals":6},
+  "j14XLJZSVMcUYpAfajdZRpnfHUpJieZHS4aPektLWvh": {"ticker":"jlUSDS","asset":"USDS","mint":"USDSwr9ApdHk5bvJKMjzff41FfuX8bSxdKcR81vTwcA","decimals":6},
+  "9fvHrYNw1A8Evpcj7X2yy4k4fT7nNHcA9L6UsamNHAif": {"ticker":"jlUSDG","asset":"USDG","mint":"2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH","decimals":6},
+  "7bMB32TVrWYSmH95uSPvhBEZBdq3MTPqmVqxkDdyxHPu": {"ticker":"jlUSDGO","asset":"USDGO","mint":"72puLt71H93Z9CzHuBRTwFpL4TG3WZUhnoCC7p8gxigu","decimals":6}
+}

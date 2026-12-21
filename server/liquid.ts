@@ -19,10 +19,17 @@ export const liquidContracts = (id: number) => networks.get(id)
 // Only custodial balances have a trusted ticker without a deployment.
 // Restrict to unambiguous codes, e.g. ETH2.S belongs to Earn.
 const custodial = new Map<string, string[]>()
-for (const [symbol, pool, id] of [...solana.values(), ...networks.get(1)!.values()]) {
+const exchangeCodes = new Set(
+  'JITOSOL MSOL JUPSOL BSOL STETH WSTETH CBETH RETH WEETH SAVAX BNSOL BBSOL WSTHYPE STHYPE WBETH ETHX EZETH EETH RSETH OSETH PUFETH SWETH XORCA'.split(
+    ' ',
+  ),
+)
+for (const [symbol, pool, id] of [
+  ...solana.values(),
+  ...[...networks.values()].flatMap((n) => [...n.values()]),
+]) {
   const ticker = symbol.toUpperCase()
-  if (['JITOSOL', 'MSOL', 'JUPSOL', 'BSOL', 'STETH', 'WSTETH', 'CBETH', 'RETH', 'WEETH'].includes(ticker))
-    custodial.set(ticker, [symbol, pool, id])
+  if (!custodial.has(ticker) && exchangeCodes.has(ticker)) custodial.set(ticker, [symbol, pool, id])
 }
 
 export function classifyLiquid(p: Position) {
