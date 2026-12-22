@@ -63,7 +63,7 @@ function useFlash<T extends HTMLElement>(amount: number | null, hidden: boolean)
       matchMedia('(prefers-reduced-motion: reduce)').matches
     )
       return
-    const animation = ref.current?.animate([{ color: amount > old ? '#39e5b5' : '#ff697e' }, {}], {
+    const animation = ref.current?.animate([{ color: amount > old ? 'var(--mint)' : 'var(--red)' }, {}], {
       duration: 460,
       easing: 'ease-out',
     })
@@ -462,7 +462,7 @@ export function Balance({
   )
 }
 
-const palette = ['#38e5b4', '#8685fa', '#ffb451', '#4aa6ff', '#e778ac', '#596782']
+const palette = ['var(--mint)', 'var(--blue)', '#ffb451', '#b59aff', '#e778ac', '#596782']
 export function Allocation({
   accounts,
   hidden,

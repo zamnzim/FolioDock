@@ -5,6 +5,11 @@ import { useState, type CSSProperties } from 'react'
 import { Layers, Wallet, ChevronDown, X } from 'lucide-react'
 import { network, networks } from '../shared/model.ts'
 
+// The dashboard stays dark even when the system prefers a light theme.
+export function Wordmark() {
+  return <img className="wordmark" src="/FolioDock-on-dark.svg" width={190} height={32} alt="FolioDock" />
+}
+
 declare const __ICON_PATHS__: Record<string, string>
 const paths = __ICON_PATHS__
 const aliases: Record<string, string> = {

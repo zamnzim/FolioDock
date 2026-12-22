@@ -41,7 +41,7 @@ import {
   value,
 } from '../shared/model.ts'
 import { useUI, keyInfo, type Modal } from './context.ts'
-import { Logo, AssetLogo, LocationLogo, providerIcon } from './icons.tsx'
+import { Logo, AssetLogo, LocationLogo, Wordmark, providerIcon } from './icons.tsx'
 import { locationOf } from '../shared/locations.ts'
 import { filterAccounts } from './networks.ts'
 import { ago, assets, money, quantity, stakingRate, isVault, yieldStats } from './format.ts'
@@ -791,10 +791,7 @@ export function LockScreen({
   return (
     <div className="lock-screen">
       <section className="lock-card panel" aria-labelledby="lock-title">
-        <div className="lock-brand">
-          <img src="/logo.svg" width={32} height={32} alt="" />
-          FolioDock
-        </div>
+        <Wordmark />
         {(loading || offline) && (
           <h1 id="lock-title">{loading ? 'Opening FolioDock…' : 'Server unavailable'}</h1>
         )}
@@ -1508,7 +1505,7 @@ export function Dialog({ m }: { m: Modal }) {
   }, [])
   const title = {
     support: 'Support FolioDock',
-    login: 'FolioDock',
+    login: <Wordmark />,
     proxy: 'Proxy Settings',
     server: 'Server Settings',
     profile: 'Profile Settings',

@@ -1,5 +1,5 @@
 import { networksIn, filterAccounts } from './networks.ts'
-import { NetworkSelect } from './icons.tsx'
+import { NetworkSelect, Wordmark } from './icons.tsx'
 import { version } from '../package.json'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -50,9 +50,8 @@ function Tide() {
     <svg className="tide" viewBox="0 0 240 175" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id="wave" x1="0" x2="1" y1="0" y2="0">
-          <stop stopColor="#31cfff" />
-          <stop offset=".5" stopColor="#38f5bc" />
-          <stop offset="1" stopColor="#1decce" />
+          <stop stopColor="var(--blue)" />
+          <stop offset=".66" stopColor="var(--mint)" />
         </linearGradient>
       </defs>
       {Array.from({ length: 32 }, (_, i) => (
@@ -422,7 +421,7 @@ function App() {
         <aside>
           <div className="brand">
             <button className="bare" title="FolioDock" onClick={() => go('overview')}>
-              <img src="/logo.svg" alt="" /> <span>FolioDock</span>
+              <Wordmark />
             </button>
             <button className="icon hamburger" onClick={() => setMobile(false)} aria-label="Close menu">
               <X />
@@ -632,7 +631,10 @@ function App() {
             )}
           </div>
           <footer>
-            FolioDock v{version} <span>USD · {demo ? 'Demo data' : 'Read-only'}</span>
+            <span className="version">
+              <img src="/logo.svg" width={22} height={22} alt="FolioDock" /> v{version}
+            </span>
+            <span>USD · {demo ? 'Demo data' : 'Read-only'}</span>
           </footer>
         </main>
       </div>

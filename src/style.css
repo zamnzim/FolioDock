@@ -6,12 +6,13 @@
   --panel: #12151c;
   --edge: #242831;
   --soft: #1a1e27;
-  --text: #f3f5f9;
+  --text: #f6f9ff;
   --muted: #949cad;
   --quiet: #7e879a;
-  --mint: #39e5b5;
+  --blue: #507aff;
+  --mint: #12dfc1;
   --red: #ff697e;
-  --tint: rgba(45, 222, 175, 0.11);
+  --tint: color-mix(in srgb, var(--mint) 11%, transparent);
   color: var(--text);
   background: var(--bg);
   font-size: 14px;
@@ -75,7 +76,7 @@ summary:focus-visible,
   outline-offset: 3px;
 }
 ::selection {
-  background: #168768;
+  background: #1746ff;
   color: white;
 }
 h1,
@@ -153,13 +154,13 @@ svg {
   white-space: nowrap;
 }
 .primary {
-  color: #08221e;
+  color: #09162e;
   background: var(--mint);
   box-shadow: inset 0 1px 0 #ffffff35;
 }
 .primary:hover {
-  background: #69f1cc;
-  box-shadow: 0 4px 20px #19ebaf21;
+  background: #56eed6;
+  box-shadow: 0 4px 20px var(--tint);
   transform: translateY(-1px);
 }
 .primary svg {
@@ -265,20 +266,19 @@ aside {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 25px;
+  padding: 0 19px;
+  gap: 10px;
   flex-shrink: 0;
 }
-.brand button {
-  gap: 9px;
+.brand .bare {
+  min-width: 0;
+  min-height: 40px;
+  border-radius: 4px;
 }
-.brand img {
-  width: 36px;
-  height: 36px;
-}
-.brand span {
-  font-size: 23px;
-  font-weight: 680;
-  letter-spacing: -1.08px;
+.wordmark {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }
 nav {
   padding: 13px 15px 0;
@@ -339,7 +339,7 @@ nav a:hover,
 }
 nav a[aria-current] {
   color: var(--mint);
-  background: linear-gradient(103deg, #35dfad22, #35dfad12);
+  background: linear-gradient(103deg, #12dfc122, #507aff12);
   font-weight: 590;
 }
 nav a[aria-current] em {
@@ -706,7 +706,7 @@ header {
   font-variant-numeric: tabular-nums;
 }
 .live-prices.streaming > span:first-child {
-  box-shadow: 0 0 12px #39e5b552;
+  box-shadow: 0 0 12px #12dfc152;
 }
 .balance:has(.periods button:nth-child(7)) .periods button {
   min-width: 30px;
@@ -839,7 +839,7 @@ header {
   height: 100%;
 }
 .line-chart path.draw {
-  filter: drop-shadow(0px 0px 5px #33e8b736);
+  filter: drop-shadow(0px 0px 5px #12dfc136);
 }
 .draw {
   stroke-dasharray: 1;
@@ -1437,10 +1437,16 @@ tbody tr:hover,
 footer {
   padding: 32px 0;
   display: flex;
+  align-items: center;
   justify-content: space-between;
   font-size: 11.5px;
   color: var(--quiet);
   margin-top: auto;
+}
+footer .version {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
 .empty {
   display: flex;
@@ -1670,8 +1676,8 @@ select:focus,
 .filter:focus-within,
 .search-field:focus-within {
   outline: none;
-  border-color: #29b190;
-  box-shadow: 0 0 0 3px #34dfb212;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px #507aff26;
 }
 .filter input:focus,
 .search-field input:focus {
@@ -1931,7 +1937,7 @@ code {
     --hero: 390px;
   }
   .brand {
-    padding: 0 19px;
+    padding: 0 16px;
   }
   nav {
     padding-inline: 11px;
@@ -2815,14 +2821,6 @@ code {
   min-width: 0;
   padding: clamp(20px, 5vw, 32px);
   box-shadow: 0 24px 95px #0005;
-}
-.lock-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 19px;
-  letter-spacing: -0.6px;
-  font-weight: 660;
 }
 .lock-card h1 {
   margin: 28px 0 9px;

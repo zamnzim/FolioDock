@@ -1,11 +1,10 @@
-FolioDock 0.14.0 moves spendable JUP to **Assets → Tokens** and looks back to the first verifiable deposit for supported staking and vault earnings.
+FolioDock 0.14.1 introduces the new FD monogram and FolioDock wordmark.
 
-- Your locked JUP remains under **Staking**. JUICED and other Jupiter Lend receipts stay under **DeFi positions**. Existing portfolios update automatically when you sign in.
-- **Overview** and **DeFi positions** show a single **Net value** that includes vaults. Average APY, estimated yearly income and individual vault earnings remain visible.
-- Select **Refresh balances**, then open a stake or vault. **History** shows earnings from wallet transactions and the **Since** date. Deposits and withdrawals are accounted for separately. Earnings appear in tokens and at their current USD value.
-- Supported history includes native SOL, direct xORCA and supported stake pool activity, Jupiter Lend, Jupiter Vote ASR credits, Kamino Earn, supported Cosmos delegations, stETH and selected Ethereum and Avalanche staking tokens.
+- The sidebar, mobile menu, first-time setup and sign-in screens now use the new logo.
+- Cobalt blue and turquoise accents carry through the charts, navigation and controls.
+- Browser tabs and home screen shortcuts use the FD symbol. The deployment guide includes updated screenshots and a logo for each GitHub theme.
 
-History depends on provider coverage, transaction volume and the ability to value transfers. When verification is incomplete, check the position for provider figures, partial tracking, estimates or a dash. No new API keys or Docker settings are required.
+This visual update keeps your portfolios, balances, API keys and server settings intact. You can use your existing Compose file and data volume.
 
 ### Upgrade
 
@@ -18,7 +17,7 @@ docker compose up -d --wait
 
 Existing accounts skip setup. Sign in with your current credentials. FolioDock no longer reads `FOLIODOCK_PASSWORD`. Remove the old variable once you have saved your password securely. Keep the `.env` file for Compose.
 
-Upgrades from 0.11.x, 0.12.x and 0.13.x keep your registration policy and active invites. Earlier versions default to open registration. Review **Server Settings** before exposing the server. If you unexpectedly see setup, check your data volume before continuing.
+Upgrades from 0.11.0 or later keep your registration policy and active invites. Earlier versions default to open registration. Review **Server Settings** before exposing the server. If you unexpectedly see setup, check your data volume before continuing.
 
 ### New installation
 
@@ -32,6 +31,6 @@ docker compose exec foliodock cat /data/setup-code
 
 Open http://localhost:3000 on the Docker host or use an SSH tunnel. Enter the one-time code, choose the administrator username and password, and configure registration and demo visibility. Keep the password safe. It cannot be reset.
 
-For an offline install, download the archive for your architecture and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with `0.14.0` and use `docker compose up -d --pull never --wait`.
+For an offline install, download the archive for your architecture and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with `0.14.1` and use `docker compose up -d --pull never --wait`.
 
-See the [deployment guide](https://github.com/zamnzim/FolioDock/blob/v0.14.0/README.md) for Docker run, proxy permissions, backups and screenshots.
+See the [deployment guide](https://github.com/zamnzim/FolioDock/blob/v0.14.1/README.md) for Docker run, proxy permissions, backups and screenshots.

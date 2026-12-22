@@ -64,6 +64,23 @@ try {
       assert.equal(await link.getAttribute('rel'), 'noopener noreferrer')
     }
   }
+  async function checkWordmark(container) {
+    const image = page.locator(container).getByRole('img', { name: 'FolioDock', exact: true })
+    await image.waitFor()
+    assert.equal(await image.getAttribute('src'), '/FolioDock-on-dark.svg')
+    const fits = await image.evaluate(async (img) => {
+      await img.decode()
+      const box = img.getBoundingClientRect()
+      const parent = img.parentElement.getBoundingClientRect()
+      return (
+        box.width > 0 &&
+        Math.abs(box.height - (box.width * img.naturalHeight) / img.naturalWidth) < 1 &&
+        box.left >= parent.left - 1 &&
+        box.right <= parent.right + 1
+      )
+    })
+    assert.ok(fits, 'Wordmark must fit without distortion in ' + container)
+  }
   const check = async () =>
     assert.ok(
       await page.evaluate(
@@ -87,6 +104,13 @@ try {
   }
   await page.goto(url)
   await button('Continue').waitFor()
+  await checkWordmark('.lock-card')
+  for (const icon of ['/favicon.svg', '/favicon.ico', '/FolioDock-mark.png']) {
+    assert.equal(await page.locator('head link[href="' + icon + '"]').count(), 1)
+    const response = await page.request.get(url + icon)
+    assert.equal(response.status(), 200)
+    assert.match(response.headers()['content-type'], /^image\//)
+  }
   await projectLinks()
   await check()
   await page.setViewportSize({ width: 1160, height: 1030 })
@@ -286,6 +310,7 @@ try {
   }
   page.on('request', observe)
   await click('Menu')
+  await checkWordmark('aside')
   await projectLinks()
   await click('Support FolioDock')
   await page.getByText(/Donations use real SOL/).waitFor()
@@ -301,6 +326,7 @@ try {
   assert.deepEqual(outgoing, [])
   await page.setViewportSize({ width: 390, height: 844 })
   await click('Log in')
+  await checkWordmark('dialog')
   await fill('Username', 'Dockmaster')
   await fill('Password', admin)
   await click('Sign in')
@@ -318,9 +344,11 @@ try {
   await page.setViewportSize({ width: 1440, height: 910 })
   await page.reload({ waitUntil: 'networkidle' })
   await button('Sign up free').waitFor()
+  await checkWordmark('aside')
   await projectLinks()
   await shot('public-demo')
   await click('Sign up free')
+  await checkWordmark('dialog')
   assert.equal(await page.locator('input[name=invite]').count(), 0)
   await click('Close')
   await click('Log in')

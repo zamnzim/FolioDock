@@ -1,7 +1,7 @@
 .demo-notice {
   margin-top: 16px;
-  background: linear-gradient(115deg, #103430, #122529);
-  border: 1px solid #23574d;
+  background: linear-gradient(115deg, #103431, #152142);
+  border: 1px solid #235352;
   border-radius: 13px;
   padding: 10px 14px;
   display: flex;
@@ -250,8 +250,8 @@
   position: relative;
   isolation: isolate;
   background:
-    radial-gradient(ellipse at 28% 15%, #114a433d, transparent 54%),
-    radial-gradient(ellipse at 80% 80%, #142d523b, transparent 54%), var(--bg);
+    radial-gradient(ellipse at 28% 15%, #12dfc116, transparent 54%),
+    radial-gradient(ellipse at 80% 80%, #507aff20, transparent 54%), var(--bg);
 }
 .lock-screen::before {
   content: '';
@@ -268,13 +268,6 @@
   background: linear-gradient(150deg, #171e26, #10141b 68%);
   border-color: #2b3741;
   box-shadow: 0 30px 100px #0006;
-}
-.lock-brand {
-  font-size: 20px;
-  gap: 11px;
-}
-.lock-brand img {
-  filter: drop-shadow(0px 5px 10px #27e5ba25);
 }
 .lock-card h1 {
   letter-spacing: -0.7px;
