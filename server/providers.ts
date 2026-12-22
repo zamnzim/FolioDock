@@ -53,6 +53,10 @@ export async function request(url: string, options: RequestInit = {}) {
         r.status,
       )
     }
+    if (provider === 'Kamino vaults' && r.headers.get('x-kamino-truncated') === 'true') {
+      report(provider, 'Incomplete vault history')
+      throw new ProviderError('Incomplete vault history.')
+    }
     const data = await r.json()
     if (data == null || typeof data !== 'object') throw new Error()
     const problem = responseProblem(provider, data)

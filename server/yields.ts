@@ -77,6 +77,9 @@ export async function cosmosYield(
       p.earned = old.earned
       p.pending = old.pending
       p.earnedSource = 'tracked'
+      // Yesterday's pending amount may have been claimed already.
+      p.rewardsIncomplete = true
+      p.earnedNote = 'The latest pending rewards were unavailable. Showing the previous observation.'
     }
   }
   const read = (path: string) =>

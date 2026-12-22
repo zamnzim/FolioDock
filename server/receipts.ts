@@ -3,6 +3,7 @@ import { cosmosHosts } from './cosmos.ts'
 import { blockbookHosts, blockbooks } from './explorers.ts'
 import { cosmos, isBitcoinKey, network, positionKind, type Account, type Position } from '../shared/model.ts'
 import { splPrograms } from './solana-nfts.ts'
+import { solanaReader, type SolanaReader } from './solana-reader.ts'
 import { scout } from './scout.ts'
 import { post, request, rpc, type Keys } from './providers.ts'
 import { close, fingerprint } from './trades.ts'
@@ -186,19 +187,14 @@ async function bitcoinHistory(a: Account, p: Position, used: string[], out: Ledg
   }
 }
 
-async function solanaHistory(owner: string, ps: Position[], keys: Keys, out: Ledger, signal: AbortSignal) {
-  const urls = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com']
-  if (keys.Helius)
-    urls.unshift('https://mainnet.helius-rpc.com/?api-key=' + encodeURIComponent(keys.Helius.key))
-  async function read(method: string, args: unknown[]) {
-    for (const url of urls) {
-      if (signal.aborted) return
-      const result = await rpc(url, method, args, AbortSignal.any([signal, AbortSignal.timeout(3800)])).catch(
-        () => null,
-      )
-      if (result != null) return result
-    }
-  }
+async function solanaHistory(
+  owner: string,
+  ps: Position[],
+  reader: SolanaReader,
+  out: Ledger,
+  signal: AbortSignal,
+) {
+  const { read, transaction } = reader
   const accounts = new Set([owner])
   for (const p of ps)
     if (p.contract && p.id !== p.contract && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(p.id)) accounts.add(p.id)
@@ -222,16 +218,7 @@ async function solanaHistory(owner: string, ps: Position[], keys: Keys, out: Led
   }
   const queue = [...signatures].sort((a, b) => b[1] - a[1]).slice(0, 40)
   for (let i = 0; i < queue.length && !signal.aborted; i += 3) {
-    const results = await Promise.all(
-      queue
-        .slice(i, i + 3)
-        .map(([sig]) =>
-          read('getTransaction', [
-            sig,
-            { encoding: 'jsonParsed', commitment: 'finalized', maxSupportedTransactionVersion: 0 },
-          ]),
-        ),
-    )
+    const results = await Promise.all(queue.slice(i, i + 3).map(([sig]) => transaction(sig)))
     for (const [offset, row] of results.entries()) {
       const meta = row?.meta
       if (!meta || meta.err) continue
@@ -252,7 +239,7 @@ async function solanaHistory(owner: string, ps: Position[], keys: Keys, out: Led
                 (b) =>
                   b.mint === p.contract &&
                   b.owner === owner &&
-                  (p.id === p.contract || p.id === keyList[b.accountIndex]),
+                  (p.liquidStaking || p.defiToken || p.id === p.contract || p.id === keyList[b.accountIndex]),
               )
               .reduce((n, b) => n + units(b.uiTokenAmount?.amount, b.uiTokenAmount?.decimals), 0)
           qty =
@@ -438,6 +425,7 @@ export async function walletHistory(
   keys: Keys,
   used: string[] = [],
   signal = AbortSignal.timeout(22000),
+  reader?: SolanaReader,
 ) {
   const out: Ledger = new Map()
   if (!a.address || a.manualOnly || a.exchange) return out
@@ -458,7 +446,8 @@ export async function walletHistory(
         .slice(i, i + 3)
         .map(([chain, positions]) => evmHistory(chain, address, positions, keys, out, signal)),
     )
-  if (a.network === 'solana') await solanaHistory(address, ps, keys, out, signal)
+  if (a.network === 'solana')
+    await solanaHistory(address, ps, reader ?? solanaReader(keys, signal), out, signal)
   const btc = ps.find((p) => p.symbol === 'BTC' && !p.contract)
   if (a.network === 'bitcoin' && btc) await bitcoinHistory(a, btc, used, out, signal)
   const base = ps.find((p) => native(p) && p.symbol === network(a.network)?.symbol)

@@ -12,10 +12,25 @@ import solanaPools from './solana-pools.json' with { type: 'json' }
 const lend = new Map(Object.entries(catalog))
 export const jupMint = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
 const jlp = '27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4'
-const xorca = 'xorcaYqbXUNz3474ubUMJAdu2xgPsew3rUCe5ughT3N'
-const orca = 'orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE'
+export const xorca = 'xorcaYqbXUNz3474ubUMJAdu2xgPsew3rUCe5ughT3N'
+export const orca = 'orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE'
 
 export function classifyJupiter(p: Position) {
+  // Undo only the spot-token classification saved by 0.13.0. Jupiter Vote,
+  // exchange Earn, protocol deposits and manually entered positions are distinct.
+  if (
+    !p.manual &&
+    !p.staking &&
+    p.defiToken &&
+    p.category === 'Governance token' &&
+    p.protocol === 'Jupiter' &&
+    p.symbol === 'JUP' &&
+    (p.contract === jupMint || (!p.contract && ['Coinbase', 'Kraken'].includes(p.chain)))
+  ) {
+    delete p.protocol
+    delete p.category
+    delete p.defiToken
+  }
   if (
     p.manual ||
     p.staking ||
@@ -27,13 +42,14 @@ export function classifyJupiter(p: Position) {
     (p.protocol && !/^(asset|wallet)$/i.test(p.category ?? ''))
   )
     return
-  const spotJup =
-    !p.contract &&
-    (p.chain === 'Kraken' || p.chain === 'Coinbase') &&
-    p.symbol === 'JUP' &&
-    p.coinId === 'jupiter-exchange-solana'
-  if (!spotJup && (!p.contract || p.chain.toLowerCase() !== 'solana')) return
-  const t = p.contract && lend.get(p.contract)
+  if (!p.contract || p.chain.toLowerCase() !== 'solana') return
+  if (p.contract === jupMint) {
+    p.symbol = 'JUP'
+    p.name = 'Jupiter'
+    p.coinId = 'jupiter-exchange-solana'
+    return
+  }
+  const t = lend.get(p.contract)
   if (t) {
     p.symbol = t.ticker
     p.protocol = 'Jupiter Lend'
@@ -48,12 +64,6 @@ export function classifyJupiter(p: Position) {
     p.name = p.poolName = 'JLP liquidity pool'
     p.vaultId = jlp
     p.coinId = 'jupiter-perpetuals-liquidity-provider-token'
-  } else if (p.contract === jupMint || spotJup) {
-    p.symbol = 'JUP'
-    p.name = 'Jupiter'
-    p.protocol = 'Jupiter'
-    p.category = 'Governance token'
-    p.coinId = 'jupiter-exchange-solana'
   } else return
   p.defiToken = true
 }
@@ -127,6 +137,7 @@ export async function jupiterStake(owner: string, urls: string[]): Promise<Posit
           staking: true,
           category: data.readBigInt64LE(121) > 0n ? 'Unstaking' : 'Staking',
           poolName: 'Jupiter Vote',
+          stakeAccount: bs58.encode(data.subarray(73, 105)),
         },
       ]
     }),
@@ -172,10 +183,10 @@ export function observeShares(
 }
 function keepObservation(p: Position, old?: Position) {
   if (!old?.underlying) return
-  p.underlying = old.underlying
+  p.underlying = { ...old.underlying, stale: true }
   p.yieldStart = old.yieldStart
   p.earned = old.earned
-  p.earnedSource = old.earnedSource
+  p.earnedSource = old.earned == null ? undefined : 'tracked'
   p.earnedNote = 'Last observation. Current redemption rate unavailable.'
 }
 
@@ -183,7 +194,7 @@ function keepObservation(p: Position, old?: Position) {
 // use the supported SPL StakePool layout. Verify the mint inside every account.
 // https://github.com/solana-program/stake-pool/blob/main/program/src/state.rs
 const poolAccounts = new Map(Object.entries(solanaPools))
-const poolPrograms = new Set([
+export const poolPrograms = new Set([
   'SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy',
   'SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY',
   'SPMBzsVUuoHA4Jm6KunbsotaahvVikZs1JyTW6iJvbn',
@@ -276,7 +287,7 @@ export async function jupiterVaults(
     } else {
       incomplete = true
       if (old?.underlying) {
-        p.underlying = old.underlying
+        p.underlying = { ...old.underlying, stale: true }
         p.yieldStart = old.yieldStart
       }
     }
@@ -296,7 +307,7 @@ export async function jupiterVaults(
     } else if (!row) incomplete = true
     if (p.earned == null && old?.earned != null) {
       p.earned = old.earned
-      p.earnedSource = old.earnedSource
+      p.earnedSource = 'tracked'
       p.earnedNote = 'Last available Jupiter Lend earnings.'
     }
   }

@@ -1403,8 +1403,19 @@ function Content({ m }: { m: Modal }) {
               )}
               <div className="stake-detail">
                 <div>
-                  <small>Total earned</small>
+                  <small>{p.earnedSource === 'tracked' ? 'Tracked earnings' : 'Total earned'}</small>
                   <Earned p={p} hidden={hidden} />
+                  {p.earnedSource === 'history' && p.earnedSince && !hidden && (
+                    <small>
+                      Since{' '}
+                      {new Date(p.earnedSince).toLocaleDateString('en-US', {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                        timeZone: 'UTC',
+                      })}
+                    </small>
+                  )}
                 </div>
                 <div>
                   <small>{rate.label}</small>
@@ -1416,6 +1427,8 @@ function Content({ m }: { m: Modal }) {
                 <p>Unclaimed rewards · {hidden ? '••••' : quantity(p.pending) + ' ' + p.symbol}</p>
               )}
               <small>
+                {p.earnedSource === 'history' && <strong>Wallet history. </strong>}
+                {p.earnedSource === 'tracked' && <strong>Partial history. </strong>}
                 {p.earnedNote ??
                   (p.earnedSource === 'tracked'
                     ? 'Includes observed rewards only. Claims and skipped epochs between syncs may be missing.'

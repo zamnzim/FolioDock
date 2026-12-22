@@ -1282,10 +1282,6 @@ tbody tr:hover,
 .yield-note:is(:hover, :focus) [role='tooltip'] {
   display: block;
 }
-.vault-total {
-  background: #171e27;
-  border-color: #2b3542;
-}
 .yield-row.compact {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

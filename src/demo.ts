@@ -128,9 +128,11 @@ const accounts: Account[] = [
         ...holding('USDC', 2000, 'Solana', 'Kamino', 'Vault', 6.23),
         poolName: 'USDC Prime',
         earned: 72.41,
-        earnedSource: 'reported',
+        earnedSource: 'history',
+        earnedSince: Date.UTC(2026, 4, 11),
+        earnedNote: 'Current vault balance plus withdrawals minus deposits.',
       },
-      { ...holding('JUP', 1680, 'Solana', 'Jupiter', 'Governance token'), defiToken: true },
+      holding('JUP', 1680, 'Solana'),
       holding('VVV', 50, 'Solana'),
       { ...holding('AAPLx', 6.65, 'Solana'), assetClass: 'stock' },
       {

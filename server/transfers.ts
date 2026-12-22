@@ -10,6 +10,8 @@ import {
 import { chainId } from '../shared/locations.ts'
 import { close, costBasis, fingerprint, type Fill, type Payout } from './trades.ts'
 import { eligible, reconcile, walletHistory, type Receipt } from './receipts.ts'
+import { rewardHistory, type RewardArchive } from './reward-history.ts'
+import { solanaReader } from './solana-reader.ts'
 import { entryPrice, trustedTicker, type EntryPrice } from './entry-prices.ts'
 import { stockMint } from './xstocks.ts'
 import type { Keys } from './providers.ts'
@@ -17,7 +19,7 @@ import type { MarketCache } from './market-cache.ts'
 
 type Row = Receipt & { quote?: EntryPrice }
 type Journal = { at: number; rows: Row[]; held: number; complete: boolean }
-type Records = { destinations: string[]; journals: Record<string, Journal> }
+type Records = { destinations: string[]; journals: Record<string, Journal>; rewards?: RewardArchive }
 // Private comparison material. Only calculated marks and their provenance are
 // sent to the UI. Each portfolio owns an independent encrypted archive.
 export type Archive = { payouts: Record<string, Payout[]>; wallets: Record<string, Records> }
@@ -119,8 +121,12 @@ async function prepare(
       journals[key(p)] = old
     else if (fresh) refresh.push(p)
   }
+  const reader = a.network === 'solana' ? solanaReader(keys, signal) : undefined
+  const rewards = fresh
+    ? rewardHistory(a, keys, prior?.rewards, reader, signal).catch(() => prior?.rewards)
+    : prior?.rewards
   if (refresh.length) {
-    const scan = await walletHistory(a, refresh, keys, used, signal).catch(
+    const scan = await walletHistory(a, refresh, keys, used, signal, reader).catch(
       () => new Map<Position, Receipt[]>(),
     )
     for (const p of refresh) {
@@ -138,7 +144,7 @@ async function prepare(
       journals[key(p)] = { held: p.quantity, at: Date.now(), rows: events, complete: !!rows }
     }
   }
-  records.wallets[a.id] = { destinations, journals }
+  records.wallets[a.id] = { destinations, journals, rewards: await rewards }
   return positions.map((p): Target => {
     const j = journals[key(p)]
     return { a, p, destinations, events: j?.rows ?? [], confirmed: !!j?.complete, matches: new Map() }

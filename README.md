@@ -17,7 +17,7 @@ A self-hosted, read-only crypto and DeFi dashboard. Each user can manage multipl
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.13.0`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.14.0`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds the user directory, server settings and encrypted accounts. |
 | Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. An optional [per-user proxy](#outbound-proxy) can route these requests. The demo uses sample data. |
@@ -37,16 +37,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.13.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.13.0) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.13.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.13.0-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.14.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.14.0) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.14.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.14.0-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.13.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.14.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.13.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.14.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -118,7 +118,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.13.0
+  ghcr.io/zamnzim/foliodock:0.14.0
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -317,16 +317,16 @@ On **Overview** or an account page, select **Trade P&L** above the balance chart
 - **Matching rules.** The asset, amount and available transaction identifiers must agree. When transaction IDs are missing, FolioDock can match a unique destination and amount within a day. If an explorer has no records, withdrawals to a unique verified destination can qualify when they explain the whole balance. The detail shows whether the match used the transaction or destination. A matching ticker alone is insufficient.
 - **Average entry.** A withdrawal carries the moving average at the time of departure. If you buy two ETH for $2,000 each and move one ETH to a wallet when ETH trades at $3,000, both units retain a $2,000 average entry before fees. The transfer realizes no sale. The wallet’s **From entry** return includes gains since purchase. Its **P&L** measures the period in that wallet. The combined return counts the original investment once when both linked sides are included.
 - **Receipt estimate.** If no purchase matches, FolioDock looks up a market price at each confirmed deposit time. It tries a recent saved price, [Coinbase minute candles](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles), available [Kraken candles](https://docs.kraken.com/api-reference/market-data/get-ohlc-data) and [DefiLlama](https://api-docs.defillama.com/) historical quotes within an hour. Supported stock tokens use an available underlying reference bar, which may be from the previous trading day. The receipt and quote times appear in local time. An estimate can differ from what you originally paid.
-- **Coverage.** Wallet history includes supported EVM native and ERC-20 assets via Etherscan, Blockscout or [Routescan](https://docs.routescan.io/getting-started/migrate-from-etherscan), Solana and SPL assets, Bitcoin addresses and derived extended-key addresses, and supported native balances on XRP Ledger, Cardano, NEAR, Cosmos and Blockbook networks. Availability varies by network, provider, account activity and token. Wallet-held liquid staking tokens and recognized Jupiter tokens keep their entry history. **Manual tracking only**, NFTs, direct validator stakes and other protocol positions skip wallet history.
+- **Coverage.** Wallet history includes supported EVM native and ERC-20 assets via Etherscan, Blockscout or [Routescan](https://docs.routescan.io/getting-started/migrate-from-etherscan), Solana and SPL assets, Bitcoin addresses and derived extended-key addresses, and supported native balances on XRP Ledger, Cardano, NEAR, Cosmos and Blockbook networks. Availability varies by network, provider, account activity and token. Wallet-held liquid staking tokens and recognized Jupiter tokens keep their entry history. **Manual tracking only**, NFTs, direct validator stakes and other protocol positions skip the purchase-price scan. [Reward history](#how-earnings-are-calculated) uses a separate calculation.
 - **Missing entry.** Review the reason in the asset detail and **API keys → API status**. A busy wallet, provider limits, staking rewards, missing prices or a partial history can prevent reconciliation. Automatic scans have a time and page limit. Repeated refreshes can reuse confirmed history for unchanged balances for up to six hours. When a quote is missing, a matched purchase can still show **From entry** even if the period return is unavailable.
 
 ### Staking and liquidity pools
 
 On **Overview**, **Staking** and **DeFi positions**, **Avg. APY** weights positions by their current USD value. For example, $1,000 at 4% and $3,000 at 6% give a 5.50% average and an estimated $220 per year. **Est. yearly** also includes simple APRs, using the midpoint of a range. APRs stay out of the APY average. Both figures skip missing rates, missing prices, partial pool values and debts. The info icon shows coverage. Estimates assume unchanged prices and rates.
 
-- **Jupiter** shows JUP locked in [Jupiter Vote](https://vote.jup.ag/) under **Staking**. Spendable JUP in a Solana wallet or supported exchange appears under **DeFi positions**. JupSOL is a separate liquid staking token. Governance rewards and APY can be unavailable.
-- **Vaults** include [JUICED](https://developers.jup.ag/docs/jupusd/juiced) and [other Jupiter Lend receipts](server/jupiter-lend.json). Select a vault to see available details, including the deposit asset, rate, yearly estimate and earnings source. The vault subtotal is part of net DeFi value. FolioDock matches receipt tokens to their deposits so the same balance counts once. For a missing position, use **+ Position → DeFi position** to enter the vault name, earned tokens and APY.
-- **Total earned** uses [Jupiter Lend earnings](https://developers.jup.ag/docs/api-reference/lend/earn/earnings) or [Kamino’s wallet-specific vault P&L](https://docs.kamino.com/build/api-reference/earn/user-data/user-vault-pnl) when available. FolioDock can also track changes in redeemable tokens on the shares held across two refreshes. This starts at the first successful reading and can miss activity between readings. The USD equivalent uses current prices. Neither past earnings nor future estimates add to the balance.
+- **Jupiter** shows spendable JUP from Solana, Coinbase and Kraken under **Assets → Tokens**. JUP locked in [Jupiter Vote](https://vote.jup.ag/) stays under **Staking**. JupSOL is a separate liquid staking token. Governance rewards and APY can be unavailable.
+- **Vaults** include [JUICED](https://developers.jup.ag/docs/jupusd/juiced) and [other Jupiter Lend receipts](server/jupiter-lend.json). Select a vault to see available details, including the deposit asset, rate, yearly estimate and earnings source. Both **Overview** and **DeFi positions** include vaults in a single **Net value**. FolioDock matches receipt tokens to their deposits so the same balance counts once. For a missing position, use **+ Position → DeFi position** to enter the vault name, earned tokens and APY.
+- **Total earned** can include activity before you added a wallet. Select **Refresh balances**, then open the stake or vault to check [how earnings are calculated](#how-earnings-are-calculated). A **History** label and a **Since** date indicate a calculation from wallet transactions.
 - **Rates** come from the position provider, [Kamino vault metrics](https://docs.kamino.com/build/api-reference/earn/vault-data/vault-metrics) or matched staking pools on [DefiLlama](https://defillama.com/yields). For [supported Solana pools](server/solana-pools.json), xORCA and Jupiter Lend shares, FolioDock can annualize the change in redemption rate after at least seven days. Missing data appears as a dash.
 
 - Open **Staking** to see balances, token rewards, their current USD equivalents and available rates. Select a position for its pool, source and yearly estimate. Add missing balances from the account with **+ Position → Staking**.
@@ -337,6 +337,25 @@ On **Overview**, **Staking** and **DeFi positions**, **Avg. APY** weights positi
 - For Ethereum validators, add the withdrawal address as an **Ethereum** or **All EVM networks** wallet. Enter the comma-separated validator indices when adding or editing the wallet. FolioDock checks withdrawal credentials before counting an indexed balance. Only track a withdrawal address whose stake belongs to you.
 - Open **DeFi positions** and select a liquidity pool to see **Deposits** and **Rewards**. FolioDock uses [Zerion position groups](https://developers.zerion.io/api-reference/wallets/get-wallet-fungible-positions) or [DeBank portfolio items](https://docs.cloud.debank.com/en/readme/api-models/portfolioitemobject) to match the tokens. Set up Zerion for an indexed EVM chain or DeBank for **All EVM networks**. The public RPC scan alone cannot identify Uniswap pools.
 - After upgrading, refresh your accounts and check for overlap with manual entries. Separate Staking and DeFi charts start with new snapshots. Your overall balance history is preserved.
+
+#### How earnings are calculated
+
+For a supported position, FolioDock checks the wallet’s transactions back to the first identifiable deposit. It subtracts deposits from the current redeemable balance and adds withdrawals. If you deposited 100 USDC, withdrew 25 and have 83 left, the vault earned 8 USDC. The USD equivalent uses current prices. Earnings and yearly estimates never increase your balance a second time.
+
+| Position | History used |
+| --- | --- |
+| Native SOL | [Stake account transactions](https://solana.com/docs/rpc/http/getsignaturesforaddress), including account funding, rent, top-ups, splits and withdrawals. |
+| xORCA, Solana stake pools and Jupiter Lend (including JUICED) | [Orca events](https://github.com/orca-so/xorca/blob/main/solana-program/src/event.rs) and direct deposits or withdrawals matched to the token accounts. [Supported stake pools](server/solana-pools.json) require identifiable SOL transfers. |
+| Kamino Earn | [Wallet transactions](https://docs.kamino.com/build/api-reference/earn/user-data/user-transactions) matched to the vault, deposit token and outstanding shares. |
+| Jupiter Vote | Confirmed JUP rewards credited by the ASR distributor to this voting escrow. Other airdrops are excluded. |
+| Ethereum and Avalanche | Ethereum stETH balance changes after accounting for transfers. For wstETH, rETH, cbETH and weETH on Ethereum and sAVAX on Avalanche, FolioDock compares redemption rates at the transfer blocks with the current rate. |
+| Supported Cosmos chains, including Injective | Recorded reward withdrawals for the validator plus the current pending amount. |
+
+**Coverage varies.** An old transaction, a swap, an unpriced transfer, queued withdrawals or a provider limit can prevent verification. Scans are bounded by time and activity, including up to 240 successful Solana transactions per position and 100 matching EVM transfers. For unchanged balances, FolioDock can reuse verified deposits and withdrawals for up to an hour.
+
+- **Reported** uses figures supplied by the provider, including [Jupiter Lend](https://developers.jup.ag/docs/api-reference/lend/earn/earnings), [Kamino](https://docs.kamino.com/build/api-reference/earn/user-data/user-vault-pnl), Cardano and Kraken Earn.
+- **Tracked earnings** can cover only part of the position’s history. The details identify observed changes or the last verified figure. Claims or transfers between refreshes can affect these amounts.
+- **Estimated** includes NEAR pool balances less indexed net deposits. **Manual** uses an amount you entered. A dash means there is no usable figure.
 
 #### Kraken Earn
 
@@ -583,7 +602,7 @@ Public explorers can rate-limit or block requests. Check the account’s sync wa
 <summary>How balances, P&L and history are calculated</summary>
 
 - **Total balance** adds visible priced tokens and stocks, staking, net DeFi positions and optionally NFTs. Each liquidity pool contributes its value once. Allocation shows positive gross values. Debts reduce the balance and are omitted from the ring.
-- **Total earned** shows reported rewards when available, including the stake account’s cumulative rewards for delegated ADA. NEAR earnings are estimates from current pool balances minus net deposits. Solana tracks [observed epoch rewards](https://solana.com/developers/docs/rpc/http/getinflationreward). Cosmos tracks pending rewards and subsequent increases. Missed epochs, transfers and claims between syncs can affect estimates. Earnings shown beside a stake do not increase the total a second time.
+- **Total earned** uses [verified wallet history or available provider figures](#how-earnings-are-calculated). If a complete history is unavailable, **Tracked earnings** may include only [observed Solana epochs](https://solana.com/docs/rpc/http/getinflationreward), changes in redeemable tokens or increases in Cosmos pending rewards. Open a position to check its source.
 - **Estimated APY** uses the last NEAR epoch and validator commission, recent Cardano pool returns, the last observed Solana epoch, or Cosmos issuance and fees as available. A dash means the provider lacks sufficient data.
 - **24h P&L** estimates market movement on current quantities using available 24-hour price changes or comparable local price snapshots. Hover the info icon for coverage. For trade history, realized gains, fees and remaining cost, open [Trade P&L](#average-entry-and-trade-pl).
 - **Balance history** includes deposits, withdrawals and changes in coverage. Snapshots use five-minute buckets for two days, hourly buckets for the next 30 days, and daily buckets up to two years. Removing an account also removes its values from history.
@@ -598,7 +617,7 @@ Each account has its own AES-256-GCM encrypted file with a separate salt and a k
 
 FolioDock uses an HTTP-only SameSite session cookie. Sessions expire after 12 hours or a restart. Closing a browser tab leaves the session active. Choose **Sign out** to end it immediately. Provider calls and scheduled refreshes run only for users with an active session. The last sign-out, expiry or deletion stops that user's feeds and pending requests. The eye icon only masks amounts on screen.
 
-Address sync sends public addresses to the selected indexers, explorers and RPCs, including fallback providers. For vault earnings, Jupiter Lend and Kamino receive the public wallet address and relevant vault or receipt identifiers. Market providers receive asset identifiers. NFT lookups send addresses and collection identifiers to the relevant providers. The server can request [token icons](server/tokens.ts) from xStocks, Robinhood, Jupiter and Kraken. Contacting NFT metadata and artwork hosts for previews requires enabling **Show NFT artwork**. The browser loads the resulting images from FolioDock. Exchanges receive authenticated read requests for balances, trade history and transfers. Wallet history providers receive public wallet addresses. Receipt price lookups send the asset identifier and quote interval. The encrypted portfolio stores calculated costs, receipt dates, quantities, quotes and hashed identifiers for matching transfers. The browser receives the calculations and sources. Bitcoin extended keys stay on the server. Public price requests omit quantities, trade IDs and exchange credentials. Manual-only wallets skip network lookups. The dashboard API never returns saved API credentials.
+Address sync sends public addresses to the selected indexers, explorers and RPCs, including fallback providers. For vault earnings, Jupiter Lend and Kamino receive the public wallet address and relevant vault or receipt identifiers. Market providers receive asset identifiers. NFT lookups send addresses and collection identifiers to the relevant providers. The server can request [token icons](server/tokens.ts) from xStocks, Robinhood, Jupiter and Kraken. Contacting NFT metadata and artwork hosts for previews requires enabling **Show NFT artwork**. The browser loads the resulting images from FolioDock. Exchanges receive authenticated read requests for balances, trade history and transfers. Wallet history providers receive public wallet, stake and token account addresses. Reward scans keep the calculated totals and dates in the encrypted portfolio and discard the raw transaction responses after the refresh. Receipt price lookups send the asset identifier and quote interval. The encrypted portfolio stores calculated costs, receipt dates, quantities, quotes and hashed identifiers for matching transfers. The browser receives the calculations and sources. Bitcoin extended keys stay on the server. Public price requests omit quantities, trade IDs and exchange credentials. Manual-only wallets skip network lookups. The dashboard API never returns saved API credentials.
 
 </details>
 

@@ -132,9 +132,28 @@ test('staking and Jupiter receipts require verified deployments, protect manual 
     earn = { ...spot, category: 'Kraken Earn' }
   classify(spot)
   classify(earn)
-  assert.equal(positionKind(spot), 'defi')
+  assert.equal(positionKind(spot), 'asset')
   assert.equal(positionKind(earn), 'staking')
-  assert.equal(positionKind(token(jupMint)), 'defi')
+  const liquidJup = token(jupMint)
+  assert.deepEqual(
+    [positionKind(liquidJup), liquidJup.symbol, liquidJup.coinId],
+    ['asset', 'JUP', 'jupiter-exchange-solana'],
+  )
+  for (const chain of ['Coinbase', 'Kraken', 'Solana']) {
+    const saved: Position = {
+      ...coin('JUP', 5, chain),
+      contract: chain === 'Solana' ? jupMint : undefined,
+      defiToken: true,
+      protocol: 'Jupiter',
+      category: 'Governance token',
+      price: 4,
+    }
+    classify(saved)
+    assert.deepEqual(
+      [positionKind(saved), saved.protocol, saved.category, saved.defiToken, saved.price],
+      ['asset', undefined, undefined, undefined, 4],
+    )
+  }
   assert.equal(isVault(token(jupMint)), false)
   assert.equal(isVault(token(juiced)), true)
 })
@@ -240,7 +259,8 @@ test('wallet sync counts locked JUP, spot JUP, xORCA and JUICED once each across
   assert.equal(orcaStake.aprEstimate?.low, 4.25)
   assert.equal(orcaStake.earned, undefined)
   const result = snapshot([{ ...account, positions: ps }])
-  assert.deepEqual([result.staking?.one, result.defi?.one, result.values.one], [70, 109, 179])
+  assert.deepEqual([result.staking?.one, result.defi?.one, result.values.one], [70, 105, 179])
+  assert.equal(ps.find((p) => p.symbol === 'JUP' && positionKind(p) === 'asset')?.quantity, 4)
   assert.equal(called.filter((path) => path.endsWith('/earnings')).length, 1)
 })
 test('Jupiter earnings are private per owner and public rates are cached, with receipts retained during outages', async (t) => {
@@ -309,6 +329,7 @@ test('Kamino links share mints and prices individual vault PnL without counting 
   const tracked = (await kamino(owner, warnings, cache, k.positions)).positions[0]
   assert.ok(Math.abs(tracked.earned! - 5) < 1e-9)
   assert.equal(tracked.earnedSource, 'tracked')
+  assert.equal(tracked.rewardsIncomplete, true)
   assert.deepEqual(warnings, [])
 })
 test('liquid rates use fresh, verified pool mappings, sharing feeds only for matching issuers', async (t) => {

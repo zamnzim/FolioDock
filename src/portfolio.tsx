@@ -440,13 +440,14 @@ function YieldRow({ p, a, short }: { p: Position; a: Account; short: boolean }) 
   const earn = isKrakenEarn(p)
   const vault = isVault(p)
   const source =
-    p.earnedSource === 'estimated'
-      ? 'Estimated'
-      : p.earnedSource === 'tracked'
-        ? 'Tracked'
-        : p.earnedSource === 'manual'
-          ? 'Manual'
-          : ''
+    p.earnedSource &&
+    {
+      history: 'History',
+      tracked: 'Tracked',
+      estimated: 'Estimated',
+      reported: 'Reported',
+      manual: 'Manual',
+    }[p.earnedSource]
   const label = p.protocol || p.chain
   const validator =
     p.poolName ??
@@ -503,7 +504,11 @@ function YieldRow({ p, a, short }: { p: Position; a: Account; short: boolean }) 
       </span>
       {(!short || vault || p.earned != null) && (
         <span className="right stake-earned">
-          <small>Total earned{source ? ' · ' + source : ''}</small>
+          <small>
+            {p.earnedSource === 'tracked'
+              ? 'Tracked earnings'
+              : 'Total earned' + (source ? ' · ' + source : '')}
+          </small>
           <Earned p={p} hidden={hidden} />
         </span>
       )}
@@ -565,11 +570,11 @@ function Positions({
     .flatMap((a) => a.positions.filter((p) => positionKind(p) === section).map((p) => ({ p, a })))
     .sort((x, y) => value(y.p) - value(x.p))
   const all = positions.map((e) => e.p)
-  const vaults = all.filter(isVault)
+  const firstVault = positions.find(({ p }) => isVault(p))
   const visible = short ? positions.slice(0, staking ? 2 : 3) : positions
   // Keep one vault and its earnings visible even when larger loans fill the preview.
-  if (short && vaults.length && !visible.some((row) => isVault(row.p))) {
-    visible[visible.length - 1] = positions.find((row) => row.p === vaults[0])!
+  if (short && firstVault && !visible.includes(firstVault)) {
+    visible[visible.length - 1] = firstVault
   }
   return (
     <section className={'panel list-panel ' + section + '-list'}>
@@ -594,15 +599,6 @@ function Positions({
             <strong>{hidden ? '••••' : money(sum(all))}</strong>
           </div>
           <YieldMetrics positions={all} hidden={hidden} />
-        </div>
-      )}
-      {!!vaults.length && vaults.length < all.length && (
-        <div className="defi-total vault-total">
-          <div>
-            <small>In vaults</small>
-            <strong>{hidden ? '••••' : money(sum(vaults))}</strong>
-          </div>
-          <YieldMetrics positions={vaults} hidden={hidden} />
         </div>
       )}
       <div className="positions">

@@ -498,8 +498,11 @@ async function solana(
   for (const p of await resolveSolanaMints(balances, urls, warnings)) {
     classify(p)
     const first = (p.defiToken || p.liquidStaking) && positions.find((t) => t.contract === p.contract)
-    if (first) first.quantity += p.quantity
-    else positions.push(p)
+    if (first) {
+      first.quantity += p.quantity
+      // A mint ID tells the transaction readers to resolve all token accounts.
+      first.id = p.contract!
+    } else positions.push(p)
   }
   let indexed: Position[] | undefined
   if (keys.Vybe)
@@ -656,6 +659,7 @@ export async function kamino(
         protocol: 'Kamino',
         poolName: p.vaultName || p.name || p.marketName,
         vaultId: key === 'earn' || key === 'privateCredit' ? p.vault : undefined,
+        vaultAsset: key === 'earn' ? p.tokenMint : undefined,
         vaultShares: Number(p.shares) > 0 ? num(p.shares) : undefined,
         receiptMint,
         category,

@@ -185,9 +185,13 @@ export type Position = {
   defiToken?: boolean
   vaultId?: string
   vaultShares?: number
+  vaultAsset?: string
   receiptMint?: string
-  underlying?: { symbol: string; perShare: number; price?: number }
+  underlying?: { symbol: string; perShare: number; price?: number; stale?: boolean }
   earnedNote?: string
+  earnedSince?: number
+  rewardsIncomplete?: boolean
+  stakeAccount?: string
   yieldStart?: { at: number; rate: number }
   basis?: Basis
   basisIssue?: 'history' | 'balance' | 'unsupported' | 'receipts' | 'quote' | 'ambiguous'
@@ -217,7 +221,7 @@ export type Position = {
   apy?: number
   aprEstimate?: { low: number; high: number }
   earned?: number
-  earnedSource?: 'estimated' | 'tracked' | 'reported' | 'manual'
+  earnedSource?: 'estimated' | 'tracked' | 'reported' | 'manual' | 'history'
   apySource?: string
   rewardEpoch?: number
   pending?: number

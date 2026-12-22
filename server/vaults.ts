@@ -7,7 +7,7 @@ const numeric = (x: unknown) =>
   (typeof x === 'number' || (typeof x === 'string' && x.trim() !== '')) && Number.isFinite(Number(x))
 
 // The wallet portfolio has the net value. Vault metrics contain protocol-wide
-// interest, so only the owner's indexed PnL can supply individual earnings.
+// interest. Use only the owner's own history or indexed PnL for earnings.
 export async function enrichKamino(p: Position, owner: string, cache: MarketCache, old?: Position) {
   const id = p.vaultId
   if (!id || !key.test(id)) return
@@ -33,11 +33,10 @@ export async function enrichKamino(p: Position, owner: string, cache: MarketCach
     p.apySource = 'Kamino vault supply yield, excluding separate incentives'
   }
   if (p.aggregate) return
-  if (
-    Number(pnl?.totalCostBasis?.token) > 0 &&
-    numeric(pnl.totalPnl?.token) &&
-    !(Number(pnl.queuedValue?.token) > 0)
-  ) {
+  // A withdrawal ticket is separate from the active vault balance. Wait until
+  // it settles before reconciling that balance against all deposits.
+  if (Number(pnl?.queuedValue?.token) > 0) p.rewardsIncomplete = true
+  if (Number(pnl?.totalCostBasis?.token) > 0 && numeric(pnl.totalPnl?.token) && !p.rewardsIncomplete) {
     p.earned = Number(pnl.totalPnl.token)
     p.earnedSource = 'reported'
     p.earnedNote =
