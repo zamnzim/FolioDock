@@ -70,8 +70,21 @@ try {
     await page.goto(url + '/#' + route, { waitUntil: 'networkidle' })
     await page.locator('.workspace').waitFor({ state: 'attached' })
   }
-  async function shot(name, selector, options = {}) {
+  async function chooseTheme(name) {
+    if (await button('Menu').isVisible()) await button('Menu').click()
+    await button('Settings').click()
+    await page.getByRole('radio', { name, exact: true }).check()
+    await button('Close').click()
+    const logo = name === 'Light' ? 'FolioDock.svg' : 'FolioDock-on-dark.svg'
+    await page.locator('aside img.wordmark[src="/' + logo + '"]').waitFor({ state: 'attached' })
+  }
+  async function shot(name, selector, { inspectBalance = false, ...options } = {}) {
     await page.mouse.move(0, 0)
+    if (inspectBalance) {
+      const plot = await page.locator('.balance .plot').boundingBox()
+      await page.mouse.move(plot.x + plot.width * 0.57, plot.y + plot.height / 2)
+      await page.locator('.balance .tooltip').waitFor()
+    }
     await page.evaluate(async () => {
       await document.fonts.ready
       await Promise.all(Array.from(document.images, (i) => i.decode().catch(() => {})))
@@ -99,15 +112,15 @@ try {
   await shot('overview', null, { fullPage: true })
   const movers = await page.locator('.movers').boundingBox()
   await resize(1440, Math.ceil(movers.y + movers.height + 26))
-  await shot('dashboard')
-  await button('Settings').click()
-  await page.getByRole('radio', { name: 'Light', exact: true }).check()
-  await button('Close').click()
-  await page.locator('aside img.wordmark[src="/FolioDock.svg"]').waitFor()
-  await shot('dashboard-light')
-  await button('Settings').click()
-  await page.getByRole('radio', { name: 'Dark', exact: true }).check()
-  await button('Close').click()
+  const allocation = page.getByLabel('Group allocation by')
+  await allocation.selectOption('Network')
+  await shot('dashboard', null, { inspectBalance: true })
+  await chooseTheme('Light')
+  await shot('dashboard-light', null, { inspectBalance: true })
+  await allocation.selectOption('Asset')
+  await resize(1440, 920)
+  await shot('overview-light', null, { fullPage: true })
+  await chooseTheme('Dark')
   for (const [label, file] of [
     ['Profile Settings', 'profile-settings'],
     ['Security Settings', 'security-settings'],
@@ -162,13 +175,17 @@ try {
   await button('Close').click()
   await resize(1440, 900)
   await page.getByRole('button', { name: /^Stocks/ }).click()
+  await chooseTheme('Light')
   await shot('stocks')
+  await chooseTheme('Dark')
   await page.getByRole('button', { name: /^NFTs/ }).click()
   await shot('nfts')
   await visit('defi')
+  await chooseTheme('Light')
   await page.locator('.pool-toggle').click()
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
   await shot('defi', null, { fullPage: true })
+  await chooseTheme('Dark')
   await visit('staking')
   await shot('staking', null, { fullPage: true })
   await page.locator('.stake').filter({ hasText: 'DOT · Kraken Earn' }).click()
@@ -186,9 +203,17 @@ try {
   await button('3M').click()
   await shot('exchange', null, { fullPage: true })
   await visit('overview', 390, 880)
+  const mobileMovers = await page.locator('.movers').boundingBox()
+  await resize(390, Math.ceil(mobileMovers.y + mobileMovers.height + 16))
   await shot('mobile')
+  await chooseTheme('Light')
+  await shot('mobile-light')
+  await button('Menu').click()
+  await shot('mobile-menu')
+  await page.keyboard.press('Escape')
   await visit('wallets', 390, 915)
   await shot('wallets-mobile')
+  await chooseTheme('Dark')
   await visit('keys', 390, 945)
   await shot('api-keys')
   await visit('wallets')
