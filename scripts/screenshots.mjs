@@ -100,6 +100,14 @@ try {
   const movers = await page.locator('.movers').boundingBox()
   await resize(1440, Math.ceil(movers.y + movers.height + 26))
   await shot('dashboard')
+  await button('Settings').click()
+  await page.getByRole('radio', { name: 'Light', exact: true }).check()
+  await button('Close').click()
+  await page.locator('aside img.wordmark[src="/FolioDock.svg"]').waitFor()
+  await shot('dashboard-light')
+  await button('Settings').click()
+  await page.getByRole('radio', { name: 'Dark', exact: true }).check()
+  await button('Close').click()
   for (const [label, file] of [
     ['Profile Settings', 'profile-settings'],
     ['Security Settings', 'security-settings'],
@@ -120,7 +128,7 @@ try {
   await page.getByLabel('Portfolio name').fill('Travel fund')
   await shot('create-portfolio', 'dialog')
   await button('Close').click()
-  await resize(1440, 1060)
+  await resize(1440, 1260)
   await button('Settings').click()
   await page.getByLabel('Minimum asset value (USD)').fill('0.10')
   await shot('settings', 'dialog')

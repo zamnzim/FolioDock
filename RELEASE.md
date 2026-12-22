@@ -1,10 +1,10 @@
-FolioDock 0.14.1 introduces the new FD monogram and FolioDock wordmark.
+FolioDock 0.15.0 adds **Light**, **Dark** and **Auto** under **Settings → Theme**.
 
-- The sidebar, mobile menu, first-time setup and sign-in screens now use the new logo.
-- Cobalt blue and turquoise accents carry through the charts, navigation and controls.
-- Browser tabs and home screen shortcuts use the FD symbol. The deployment guide includes updated screenshots and a logo for each GitHub theme.
+- Dark remains the default. Auto follows your device, including changes while FolioDock is open.
+- The logo, charts, tables, menus and account screens follow the active theme.
+- Changes apply immediately in every open tab. Each browser remembers its own choice across portfolios, sign-ins and the public demo.
 
-This visual update keeps your portfolios, balances, API keys and server settings intact. You can use your existing Compose file and data volume.
+Preview the [light dashboard](https://github.com/zamnzim/FolioDock/blob/v0.15.0/docs/screenshots/dashboard-light.png) or [dark dashboard](https://github.com/zamnzim/FolioDock/blob/v0.15.0/docs/screenshots/dashboard.png). You can keep your existing Compose file and data volume.
 
 ### Upgrade
 
@@ -31,6 +31,6 @@ docker compose exec foliodock cat /data/setup-code
 
 Open http://localhost:3000 on the Docker host or use an SSH tunnel. Enter the one-time code, choose the administrator username and password, and configure registration and demo visibility. Keep the password safe. It cannot be reset.
 
-For an offline install, download the archive for your architecture and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with `0.14.1` and use `docker compose up -d --pull never --wait`.
+For an offline install, download the archive for your architecture and load it with `docker load -i <archive>`. Replace `latest` in `compose.yaml` with `0.15.0` and use `docker compose up -d --pull never --wait`.
 
-See the [deployment guide](https://github.com/zamnzim/FolioDock/blob/v0.14.1/README.md) for Docker run, proxy permissions, backups and screenshots.
+See the [deployment guide](https://github.com/zamnzim/FolioDock/blob/v0.15.0/README.md) for Docker run, proxy permissions, backups and screenshots.

@@ -64,10 +64,16 @@ try {
       assert.equal(await link.getAttribute('rel'), 'noopener noreferrer')
     }
   }
-  async function checkWordmark(container) {
+  async function checkWordmark(container, scheme = 'dark') {
+    const path = scheme === 'light' ? '/FolioDock.svg' : '/FolioDock-on-dark.svg'
+    await page.locator(container + ' img.wordmark[src="' + path + '"]').waitFor()
     const image = page.locator(container).getByRole('img', { name: 'FolioDock', exact: true })
-    await image.waitFor()
-    assert.equal(await image.getAttribute('src'), '/FolioDock-on-dark.svg')
+    assert.equal(await image.getAttribute('src'), path)
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), scheme)
+    assert.equal(
+      await page.locator('meta[name="theme-color"]').getAttribute('content'),
+      scheme === 'light' ? '#f4f7fc' : '#0a0c10',
+    )
     const fits = await image.evaluate(async (img) => {
       await img.decode()
       const box = img.getBoundingClientRect()
@@ -80,6 +86,41 @@ try {
       )
     })
     assert.ok(fits, 'Wordmark must fit without distortion in ' + container)
+  }
+  async function checkThemes() {
+    const choice = (name) => page.getByRole('radio', { name, exact: true })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await click('Settings')
+    assert.ok(await choice('Dark').isChecked())
+    await choice('Light').check()
+    await click('Close')
+    await checkWordmark('aside', 'light')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.reload({ waitUntil: 'networkidle' })
+    await checkWordmark('aside', 'light')
+    await click('Log in')
+    await checkWordmark('dialog', 'light')
+    await click('Close')
+    await click('Settings')
+    assert.ok(await choice('Light').isChecked())
+    await choice('Auto').check()
+    await click('Close')
+    await checkWordmark('aside')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await checkWordmark('aside', 'light')
+    await page.reload({ waitUntil: 'networkidle' })
+    await click('Sign up free')
+    await checkWordmark('dialog', 'light')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await checkWordmark('dialog')
+    await click('Close')
+    await click('Settings')
+    assert.ok(await choice('Auto').isChecked())
+    await choice('Auto').press('ArrowLeft')
+    assert.ok(await choice('Dark').isChecked())
+    await click('Close')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await checkWordmark('aside')
   }
   const check = async () =>
     assert.ok(
@@ -347,6 +388,7 @@ try {
   await checkWordmark('aside')
   await projectLinks()
   await shot('public-demo')
+  await checkThemes()
   await click('Sign up free')
   await checkWordmark('dialog')
   assert.equal(await page.locator('input[name=invite]').count(), 0)

@@ -1,7 +1,7 @@
 .demo-notice {
   margin-top: 16px;
-  background: linear-gradient(115deg, #103431, #152142);
-  border: 1px solid #235352;
+  background: linear-gradient(115deg, var(--accent-panel), var(--blue-soft));
+  border: 1px solid var(--accent-edge);
   border-radius: 13px;
   padding: 10px 14px;
   display: flex;
@@ -20,12 +20,12 @@
   font-weight: 620;
 }
 .demo-notice span {
-  color: #adc4c5;
+  color: var(--secondary);
   padding-left: 12px;
-  border-left: 1px solid #436261;
+  border-left: 1px solid var(--accent-edge);
 }
 .demo-notice .bare {
-  color: #eaf9f7;
+  color: var(--text);
 }
 .demo-notice .primary,
 .demo-notice .bare {
@@ -132,18 +132,18 @@
   gap: 12px;
   text-align: left;
   justify-content: flex-start;
-  background: #1b212b;
+  background: var(--soft);
   border-radius: 11px;
-  border: 1px solid #2c3441;
+  border: 1px solid var(--border);
   padding: 13px;
 }
 .policy button:hover {
-  border-color: #42645f;
+  border-color: var(--accent-edge);
 }
 .policy button[aria-pressed='true'],
 .invite-result {
-  border: 1px solid #288470;
-  background: #112e2c;
+  border: 1px solid var(--accent-strong);
+  background: var(--accent-panel);
 }
 .policy button span,
 .proxy-summary > div {
@@ -166,7 +166,7 @@
   display: block;
   font-weight: 400;
   font-size: 12px;
-  color: #b3becd;
+  color: var(--secondary);
   line-height: 1.45;
 }
 .policy svg,
@@ -181,7 +181,7 @@
   color: var(--mint);
 }
 .policy i {
-  background: #3b4350;
+  background: var(--switch-off);
   padding: 3px;
   display: block;
   width: 33px;
@@ -189,7 +189,7 @@
 }
 .policy i:before {
   content: '';
-  background: #e5edf1;
+  background: var(--toggle-knob);
   width: 14px;
   height: 14px;
   border-radius: 50%;
@@ -200,7 +200,7 @@
 }
 .policy [aria-checked='true'] i:before {
   transform: translateX(13px);
-  background: #0a342c;
+  background: var(--bg);
 }
 .invites {
   padding-top: 14px;
@@ -216,9 +216,9 @@
   font-size: 12px;
   min-width: 0;
   width: 100%;
-  color: #c5e8e1;
-  border: 1px solid #335b55;
-  background: #0e201f;
+  color: var(--accent-label);
+  border: 1px solid var(--accent-edge);
+  background: var(--accent-fade);
   padding: 10px;
   border-radius: 8px;
   text-overflow: ellipsis;
@@ -266,8 +266,11 @@
 .lock-card {
   width: min(425px, 100%);
   background: linear-gradient(150deg, #171e26, #10141b 68%);
-  border-color: #2b3741;
-  box-shadow: 0 30px 100px #0006;
+  border-color: var(--border);
+  box-shadow: 0 30px 100px var(--overlay-shadow);
+}
+:root[data-theme='light'] .lock-card {
+  background: linear-gradient(150deg, #f7fcff, var(--panel) 65%);
 }
 .lock-card h1 {
   letter-spacing: -0.7px;
@@ -331,7 +334,7 @@
   color: var(--muted);
 }
 .secret-input button:hover {
-  color: white;
+  color: var(--text);
 }
 .user-area {
   position: relative;
@@ -339,7 +342,7 @@
 }
 .user-trigger {
   gap: 8px;
-  color: #d3dbe8;
+  color: var(--label);
   padding: 4px 7px 4px 4px;
   border: 1px solid var(--edge);
   border-radius: 40px;
@@ -347,8 +350,8 @@
 }
 .user-trigger:hover,
 .user-trigger[aria-expanded='true'] {
-  border-color: #42625f;
-  background: #1a222a;
+  border-color: var(--accent-edge);
+  background: var(--hover);
 }
 .user-trigger b {
   font-size: 12.5px;
@@ -369,7 +372,7 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: linear-gradient(145deg, #17504b, #223455);
+  background: linear-gradient(145deg, var(--accent-panel), var(--blue-soft));
   font-size: 18px;
   line-height: 1;
   color: var(--mint);
@@ -388,10 +391,10 @@
   gap: 2px;
   min-width: 225px;
   padding: 7px;
-  background: #151a22;
-  border: 1px solid #303845;
+  background: var(--pop);
+  border: 1px solid var(--border);
   border-radius: 15px;
-  box-shadow: 0 22px 60px #0009;
+  box-shadow: 0 22px 60px var(--overlay-shadow);
   animation: menu-open 0.16s ease-out;
 }
 @keyframes menu-open {
@@ -409,7 +412,7 @@
   align-items: center;
   gap: 10px;
   padding: 8px 10px 13px;
-  border-bottom: 1px solid #272f3b;
+  border-bottom: 1px solid var(--edge);
   margin-bottom: 4px;
 }
 .user-menu > div > b {
@@ -422,17 +425,17 @@
   border-radius: 9px;
   justify-content: flex-start;
   padding: 11px 12px;
-  color: #ccd5e4;
+  color: var(--label);
   gap: 11px;
   font-size: 13px;
   font-weight: 500;
 }
 .user-menu > button:last-child {
-  color: #f5a3ae;
+  color: var(--red);
 }
 .user-menu > button:hover {
-  background: #212834;
-  color: white;
+  background: var(--hover);
+  color: var(--text);
 }
 .user-menu button svg,
 .method > span svg {
@@ -450,8 +453,8 @@
   min-width: 0;
 }
 .profile-preview {
-  background: linear-gradient(110deg, #192e33, #171f2e);
-  border: 1px solid #293845;
+  background: linear-gradient(110deg, var(--accent-soft), var(--accent-fade));
+  border: 1px solid var(--blue-edge);
   padding: 16px;
   border-radius: 13px;
 }
@@ -479,11 +482,11 @@
 }
 .picture-tabs {
   display: flex;
-  background: #0c1016;
+  background: var(--input);
   border-radius: 10px;
   padding: 4px;
   gap: 4px;
-  border: 1px solid #252d39;
+  border: 1px solid var(--edge);
 }
 .picture-tabs button {
   flex: 1;
@@ -494,7 +497,7 @@
   color: var(--muted);
 }
 .picture-tabs button[aria-pressed='true'] {
-  background: #18342f;
+  background: var(--selected);
   color: var(--mint);
 }
 .picture-grid {
@@ -507,17 +510,17 @@
 .picture-grid button {
   aspect-ratio: 1;
   min-width: 0;
-  background: #1a202a;
+  background: var(--soft);
   border: 1px solid transparent;
   border-radius: 10px;
   font-size: 21px;
   line-height: 1;
 }
 .picture-grid button:hover {
-  background: #273342;
+  background: var(--hover);
 }
 .picture-grid button[aria-pressed='true'] {
-  background: #154237;
+  background: var(--selected);
   border-color: var(--mint);
 }
 .picture-grid.nft-picker {
@@ -536,15 +539,15 @@
   gap: 10px;
 }
 .method {
-  background: #191f28;
-  border: 1px solid #29303c;
+  background: var(--soft);
+  border: 1px solid var(--border);
   padding: 13px;
   border-radius: 12px;
   font-size: 13px;
 }
 .method:hover {
-  border-color: #355f59;
-  background: #1c2930;
+  border-color: var(--accent-edge);
+  background: var(--accent-soft);
 }
 .method > span {
   width: 33px;
@@ -595,7 +598,7 @@
   border-radius: 12px;
   display: grid;
   gap: 6px;
-  background: #0c1016;
+  background: var(--input);
 }
 .recovery-codes code,
 .setup-form code {
@@ -607,8 +610,8 @@
 .security-panel p.caution {
   font-size: 12.5px;
   padding: 10px 12px;
-  color: #f5c882;
-  background: #44322155;
+  color: var(--warning);
+  background: #f0aa251a;
   border-radius: 9px;
 }
 .primary.destructive {

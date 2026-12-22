@@ -462,7 +462,7 @@ export function Balance({
   )
 }
 
-const palette = ['var(--mint)', 'var(--blue)', '#ffb451', '#b59aff', '#e778ac', '#596782']
+const palette = ['var(--turquoise)', 'var(--blue)', '#ffb451', '#b59aff', '#e778ac', '#596782']
 export function Allocation({
   accounts,
   hidden,
@@ -523,7 +523,7 @@ export function Allocation({
       <div className="ring-area">
         <div className="ring">
           <svg viewBox="0 0 176 176" key={mode} aria-label="Positive holdings as a share of gross assets">
-            <circle cx="88" cy="88" r="73" stroke="#222832" strokeWidth="19" fill="none" />
+            <circle cx="88" cy="88" r="73" stroke="var(--track)" strokeWidth="19" fill="none" />
             {items.map(({ v, label }, i) => {
               const frac = (v / total) * 100,
                 start = offset

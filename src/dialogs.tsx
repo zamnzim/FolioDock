@@ -51,6 +51,7 @@ import { AssetPerformance, EntryEditor } from './performance.tsx'
 import { entrySummary } from '../shared/performance.ts'
 import { Quote } from './charts.tsx'
 import { SupportFolioDock } from './support.tsx'
+import { ThemePicker } from './theme.tsx'
 
 function KeyIcon({ id }: { id: Provider }) {
   if (id === 'Coinbase' || id === 'Kraken') return <Logo id={id} size={40} />
@@ -75,7 +76,13 @@ function KeyIcon({ id }: { id: Provider }) {
   }
   const color = colors[id]
   return (
-    <span className="key-icon" style={{ background: color + '1c', color }}>
+    <span
+      className="key-icon"
+      style={{
+        background: color + '1c',
+        color: `color-mix(in srgb, ${color}, #09162e var(--provider-mix, 0%))`,
+      }}
+    >
       {id[0]}
     </span>
   )
@@ -949,6 +956,7 @@ function Content({ m }: { m: Modal }) {
             ),
           )}
         >
+          <ThemePicker />
           <label>
             Automatic refresh
             <select name="interval" defaultValue={data.interval}>

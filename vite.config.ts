@@ -43,6 +43,16 @@ function localIcons(): Plugin {
 
 export default defineConfig({
   plugins: [react(), localIcons()],
+  // Keep React cached separately when the application UI changes.
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }],
+        },
+      },
+    },
+  },
   server: {
     fs: {
       deny: [

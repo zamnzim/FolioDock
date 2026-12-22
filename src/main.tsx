@@ -51,7 +51,7 @@ function Tide() {
       <defs>
         <linearGradient id="wave" x1="0" x2="1" y1="0" y2="0">
           <stop stopColor="var(--blue)" />
-          <stop offset=".66" stopColor="var(--mint)" />
+          <stop offset=".66" stopColor="var(--turquoise)" />
         </linearGradient>
       </defs>
       {Array.from({ length: 32 }, (_, i) => (

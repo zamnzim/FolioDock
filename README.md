@@ -7,11 +7,14 @@
 
 A self-hosted, read-only crypto and DeFi dashboard. Each user can manage multiple portfolios encrypted with their own password. Track tokens, tokenized stocks, NFTs, Coinbase and Kraken balances, staking rewards, liquidity pools, daily movers, wallet transfers, average entry and trade P&L in one place.
 
-[Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Accounts and security](#accounts-and-security) · [Invitations](#registration-and-demo) · [Proxies](#outbound-proxy) · [Portfolios](#managing-portfolios) · [EVM coverage](#all-evm-networks) · [Assets and totals](#assets-and-totals) · [API status](#api-status-and-fallbacks) · [Screenshots](#screenshots) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
+[Docker Compose](#docker-compose) · [Docker run](#docker-run) · [First login](#first-login) · [Accounts and security](#accounts-and-security) · [Invitations](#registration-and-demo) · [Proxies](#outbound-proxy) · [Portfolios](#managing-portfolios) · [Appearance](#appearance) · [EVM coverage](#all-evm-networks) · [Assets and totals](#assets-and-totals) · [API status](#api-status-and-fallbacks) · [Screenshots](#screenshots) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Releases](https://github.com/zamnzim/FolioDock/releases)
 
-[![Sample portfolio showing the 30-day balance chart, asset allocation and biggest daily movers](docs/screenshots/dashboard.png)](docs/overview.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/dashboard-light.png">
+  <img src="docs/screenshots/dashboard.png" alt="Sample portfolio showing the 30-day balance chart, asset allocation and biggest daily movers">
+</picture>
 
-*Sample portfolio · [View the full dashboard](docs/overview.png) · [Explore desktop and mobile screenshots](#screenshots)*
+*Sample portfolio · [Light](docs/screenshots/dashboard-light.png) · [Dark](docs/screenshots/dashboard.png) · [View the full dashboard](docs/overview.png) · [More screenshots](#screenshots)*
 
 ## Quick start
 
@@ -22,7 +25,7 @@ A self-hosted, read-only crypto and DeFi dashboard. Each user can manage multipl
 | Requirement | Details |
 | --- | --- |
 | Host | Docker Engine on Linux or Docker Desktop using Linux containers. Both x86-64 (`amd64`) and ARM64 (`arm64`) are supported. |
-| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.14.1`. |
+| Image | [`ghcr.io/zamnzim/foliodock`](https://github.com/zamnzim/FolioDock/pkgs/container/foliodock) · Compose uses `latest`. The standalone command pins `0.15.0`. |
 | Access | The default URL is [http://127.0.0.1:3000](http://127.0.0.1:3000). For a remote server, use an [SSH tunnel](#remote-server). |
 | Storage | A named Docker volume mounted at `/data` holds the user directory, server settings and encrypted accounts. |
 | Network | Balances and prices use outbound HTTPS. Trade streaming also uses secure WebSockets on port 443. An optional [per-user proxy](#outbound-proxy) can route these requests. The demo uses sample data. |
@@ -42,16 +45,16 @@ Continue with [Docker Compose](#docker-compose) or [Docker run](#docker-run). Do
 <details>
 <summary>Alternative — load a release archive without signing Docker in to GitHub</summary>
 
-1. Open the [v0.14.1 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.14.1) with a GitHub account that has repository access.
-2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.14.1-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.14.1-linux-arm64.tar.gz` for ARM64.
+1. Open the [v0.15.0 release](https://github.com/zamnzim/FolioDock/releases/tag/v0.15.0) with a GitHub account that has repository access.
+2. Download `SHA256SUMS` and the archive for the **server’s** architecture. Choose `foliodock-0.15.0-linux-amd64.tar.gz` for Intel or AMD, or `foliodock-0.15.0-linux-arm64.tar.gz` for ARM64.
 3. Transfer both files to the same directory on the Docker host. On Linux, run the following commands there. Check that the archive reports `OK` before loading it.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-  docker load -i "foliodock-0.14.1-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  docker load -i "foliodock-0.15.0-linux-$(docker version --format '{{.Server.Arch}}').tar.gz"
 ```
 
-The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.14.1` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
+The archive contains the versioned image. For Compose, change the image tag in `compose.yaml` from `latest` to `0.15.0` and start with `docker compose up -d --pull never --wait`. The standalone command already uses that tag.
 
 </details>
 
@@ -123,7 +126,7 @@ docker run -d \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  ghcr.io/zamnzim/foliodock:0.14.1
+  ghcr.io/zamnzim/foliodock:0.15.0
 ```
 
 **2. Check the container health.** If it says `starting`, wait a few seconds and check again.
@@ -254,6 +257,12 @@ For a private proxy on the same Docker network or LAN, the server operator must 
 | NEAR | An account name, a 64-character hexadecimal implicit address, or a public `ed25519:…` key | A public key resolves to its implicit address. For a named account, enter its name to see its delegated, unbonding and withdrawable NEAR in **Staking**. |
 
 Bitcoin discovery runs on your server. The extended public key stays in your encrypted workspace. Explorers receive batches of derived addresses and can link them. Avoid separately tracking addresses covered by the same extended key. Each receiving and change branch stops after 20 consecutive addresses without activity. A safety limit of 500 addresses per branch and a time budget keep very large scans bounded. An incomplete scan leaves the last saved balance in place.
+
+### Appearance
+
+Open [**Settings → Theme**](docs/screenshots/settings.png) and choose **Light**, **Dark** (the default) or **Auto**. Auto follows your device, even if it switches themes while FolioDock is open. The FolioDock logo changes with the theme.
+
+Your choice takes effect immediately. This browser remembers it across portfolios, accounts, the demo and the sign-in screen. You can choose a different theme on each device.
 
 ### Assets and totals
 

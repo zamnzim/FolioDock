@@ -1,8 +1,18 @@
+:root {
+  --support-text: #e2cdff;
+  --support-icon: #c596ff;
+  --support-surface: #26203c;
+}
+:root[data-theme='light'] {
+  --support-text: #53338c;
+  --support-icon: #7040b7;
+  --support-surface: #f4eeff;
+}
 .support-button {
   flex: none;
   margin: 9px 15px 0;
   min-height: 39px;
-  color: #e2cdff;
+  color: var(--support-text);
   background: linear-gradient(110deg, #a16aff2e, #7764fa12);
   border: 1px solid #af81ff40;
   border-radius: 10px;
@@ -11,7 +21,7 @@
   letter-spacing: -0.15px;
 }
 .support-button svg {
-  color: #c596ff;
+  color: var(--support-icon);
   fill: #bd82ff30;
   transition: transform 0.2s;
 }
@@ -24,7 +34,7 @@
   fill: currentColor;
 }
 dialog:has(.donation) {
-  background: radial-gradient(ellipse 95% 50% at 95% -10%, #8856de36, transparent), #141820;
+  background: radial-gradient(ellipse 95% 50% at 95% -10%, #8856de36, transparent), var(--pop);
 }
 .donation > p:first-child {
   margin-top: -14px;
@@ -36,11 +46,11 @@ dialog:has(.donation) {
 }
 .donation-presets button,
 .donation input {
-  color: #d4d8e3;
+  color: var(--label);
   min-height: 41px;
   border-radius: 10px;
-  border: 1px solid #323743;
-  background: #1b202a;
+  border: 1px solid var(--border);
+  background: var(--soft);
   font-weight: 550;
   font-size: 13px;
 }
@@ -50,13 +60,13 @@ dialog:has(.donation) {
 .donation-presets [aria-pressed='true'] {
   border-color: #b18afe;
   background: #a671ff26;
-  color: #e3d2ff;
+  color: var(--support-text);
 }
 .donation input {
   padding: 0 12px;
   font-size: 16px;
   min-width: 0;
-  background: #0c0f15;
+  background: var(--input);
 }
 .donation input:focus {
   border-color: #ab80fb;
@@ -76,7 +86,7 @@ dialog:has(.donation) {
   border-radius: 16px;
   background:
     radial-gradient(ellipse at 0 100%, #41e7bb1a, transparent 70%),
-    linear-gradient(115deg, #26203c, #191d2b 85%);
+    linear-gradient(115deg, var(--support-surface), var(--soft) 85%);
 }
 .donation-payment > div {
   flex: 1 1 min-content;
@@ -96,7 +106,7 @@ dialog:has(.donation) {
   font-variant-numeric: tabular-nums;
 }
 .donation-payment small {
-  color: #b1b7cb;
+  color: var(--secondary);
 }
 .donation-open {
   display: flex;
@@ -117,12 +127,12 @@ dialog:has(.donation) {
   color: var(--muted);
 }
 .donation-recipient button {
-  color: #cfb6ff;
+  color: var(--support-text);
   min-height: 32px;
   gap: 5px;
 }
 .donation-recipient code {
-  color: #e0e3ed;
+  color: var(--label);
   user-select: all;
   text-wrap: balance;
   letter-spacing: -0.2px;
